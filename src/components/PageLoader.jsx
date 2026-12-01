@@ -1,4 +1,3 @@
-import { Loader2 } from 'lucide-react';
 
 /**
  * Shared loader component — used across all pages.

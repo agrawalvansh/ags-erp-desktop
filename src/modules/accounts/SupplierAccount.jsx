@@ -32,13 +32,14 @@ const SupplierAccount = () => {
     if (deleteTarget !== null) deleteModalRef.current?.focus();
   }, [deleteTarget]);
 
-  const [totalSuppliers, setTotalSuppliers] = useState(0);
+  const [, setTotalSuppliers] = useState(0);
 
   const fetchSuppliers = async () => {
     try {
+      // The WHOLE matching list is fetched and paged here on the screen. (Before, the server returned one page of 25 and the
+      // screen paged that page again, so the pager disappeared and customers / suppliers 26+ could only be found by search.)
       const payload = {
-        page: currentPage,
-        limit: itemsPerPage === 'All' ? null : itemsPerPage,
+        limit: null,
         search: debouncedSearchTerm
       };
       const res = await window.api.invoke('suppliers:getAll', payload);
@@ -216,14 +217,14 @@ const SupplierAccount = () => {
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-4">
             <div>
-              <h1 className="text-3xl font-extrabold tracking-tight text-[#191C1E] mb-1">Supplier's Accounts</h1>
+              <h1 className="text-3xl font-bold tracking-tight text-[#191C1E] mb-1">Supplier's Accounts</h1>
               <p className="text-[#434655] text-sm font-medium">Showing {filteredCount} suppliers</p>
             </div>
             <div className="flex items-center gap-3">
               {/* Search */}
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#434655]" size={18} />
-                <input
+                <input aria-label="Search suppliers"
                   ref={searchInputRef}
                   type="text"
                   placeholder="Search Suppliers..."
@@ -266,9 +267,9 @@ const SupplierAccount = () => {
             <table className="w-full text-left border-collapse">
               <thead className="bg-[#F2F4F6] sticky top-0 z-10">
                 <tr>
-                  <th className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider">No.</th>
+                  <th className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider">No.</th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('id')}
                   >
                     <div className="flex items-center gap-1">
@@ -277,7 +278,7 @@ const SupplierAccount = () => {
                     </div>
                   </th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('name')}
                   >
                     <div className="flex items-center gap-1">
@@ -286,7 +287,7 @@ const SupplierAccount = () => {
                     </div>
                   </th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('phone')}
                   >
                     <div className="flex items-center gap-1">
@@ -295,7 +296,7 @@ const SupplierAccount = () => {
                     </div>
                   </th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('address')}
                   >
                     <div className="flex items-center gap-1">
@@ -303,7 +304,7 @@ const SupplierAccount = () => {
                       <ChevronDown className={`transition-transform ${sortConfig.key === 'address' && sortConfig.direction === 'desc' ? 'rotate-180' : ''}`} size={14} />
                     </div>
                   </th>
-                  <th className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider text-right">Actions</th>
+                  <th className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F6]">
@@ -329,7 +330,7 @@ const SupplierAccount = () => {
                       <td className="py-5 px-6 text-sm text-[#434655]">{supplier.address}</td>
                       <td className="py-5 px-6 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <button
+                          <button aria-label={`Edit ${supplier.name}`}
                             onClick={(e) => {
                               e.stopPropagation();
                               navigate(`/accounts/suppliers/edit/${supplier.id}`);
@@ -339,7 +340,7 @@ const SupplierAccount = () => {
                           >
                             <Edit size={16} />
                           </button>
-                          <button
+                          <button aria-label={`Delete ${supplier.name}`}
                             onClick={(e) => handleDeleteClick(e, supplier)}
                             className="cursor-pointer p-2 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all shadow-none hover:shadow-sm"
                             title="Delete"
@@ -371,7 +372,7 @@ const SupplierAccount = () => {
                 of <span className="font-bold text-[#191C1E]">{filteredCount}</span> suppliers
               </p>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#434655] uppercase">Rows</span>
+                <span className="text-xs font-semibold text-[#434655] uppercase">Rows</span>
                 <div className="flex items-center bg-white rounded-lg border border-[#C3C6D7]/20 overflow-hidden">
                   {ROWS_OPTIONS.map(opt => (
                     <button
@@ -450,12 +451,12 @@ const SupplierAccount = () => {
 
       {/* Delete Error Modal (dependency conflict) */}
       {deleteTarget !== null && deleteError && (
-        <div
+        <div role="presentation"
           className="fixed inset-0 flex items-center justify-center z-[100]"
           style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}
-          onClick={() => { setDeleteTarget(null); setDeleteError(null); }}
+          onClick={(e) => { if (e.target !== e.currentTarget) return; setDeleteTarget(null); setDeleteError(null); }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-sm w-full mx-4" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-label="Delete not possible" tabIndex={-1} className="bg-white rounded-2xl shadow-2xl p-8 max-w-sm w-full mx-4 outline-none">
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
               <p className="text-red-700 text-sm font-medium">{deleteError}</p>
             </div>

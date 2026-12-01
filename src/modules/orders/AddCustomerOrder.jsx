@@ -1,19 +1,30 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Printer, Plus, Trash2, Save, Edit, AlertTriangle, ArrowLeft } from 'lucide-react';
+import { Printer, Plus, Trash2, Save, Edit, ArrowLeft } from 'lucide-react';
 import { generateOrderPDF } from './generateOrderPDF';
 import { useParams, useNavigate, useBlocker } from 'react-router-dom';
-import { AlertCircle } from 'lucide-react';
 import { toast } from 'react-hot-toast';
-import { sortProducts, capitalizeWords, generateProductCode, DEFAULT_PACKING_TYPE, ALLOWED_PACKING_TYPES } from '../../utils/productUtils';
+import { sortProducts, generateProductCode, DEFAULT_PACKING_TYPE, ALLOWED_PACKING_TYPES } from '../../utils/productUtils';
 import NavigationWarningModal from '../../components/NavigationWarningModal';
 import PrinterSelectionModal from '../../components/PrinterSelectionModal';
+import usePdfActions from '../../hooks/usePdfActions';
 import RecordNotFound from '../../components/RecordNotFound';
 import SearchableDropdown from '../../components/SearchableDropdown';
 import SelectDropdown from '../../components/SelectDropdown';
-import { getLocalDateString } from '../../utils/dateUtils';
+import { getLocalDateString, formatDMY } from '../../utils/dateUtils';
+import WholeNumberInput from '../../components/WholeNumberInput';
+import RateInput from '../../components/RateInput';
+import { formatWhole, formatRate } from '../../utils/formatMoney';
+import { rateProblem } from '../../../shared/invoiceTotals';
+import { normalizeQty } from '../../utils/quantity';
+import FieldError, { inputClass } from '../../components/FieldError';
+import DateInput from '../../components/DateInput';
 
 // ─── Stitch-styled Add Item Form ───
-const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, productNameInputRef }) => {
+const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, setFormErrors, productNameInputRef }) => {
+  const dropError = (key) => setFormErrors((prev) => { if (!prev[key]) return prev; const { [key]: _gone, ...rest } = prev; return rest; });
+  useEffect(() => { dropError('productName'); }, [newItem.productName]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dropError('quantity'); }, [newItem.quantity]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dropError('sellingPrice'); }, [newItem.sellingPrice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showProdDropdown, setShowProdDropdown] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const prodWrapperRef = useRef(null);
@@ -85,12 +96,13 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
 
   return (
     <section className="bg-white p-6 rounded-xl border border-[#2563EB]/20 shadow-[0_8px_30px_rgb(37,99,235,0.04)] print:hidden">
-      <h3 className="text-xs font-bold text-[#434655] uppercase tracking-wider mb-6">Quick Add Item</h3>
+      <h3 className="text-xs font-semibold text-[#434655] uppercase tracking-wider mb-6">Quick Add Item</h3>
       <div className="grid grid-cols-1 lg:grid-cols-[3fr_1.5fr_1fr_1.2fr_1fr_2.5fr_2fr] gap-4 items-start">
         {/* Product Name */}
         <SearchableDropdown
           inputRef={productNameInputRef}
           wrapperRef={prodWrapperRef}
+          id="co-product"
           label="Product Name"
           value={newItem.productName}
           placeholder="Start typing product..."
@@ -111,7 +123,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                 {p.size && <span className="text-xs text-[#434655] mt-0.5">{p.size}</span>}
               </div>
               <span className="text-xs font-semibold text-[#434655]">
-                ₹{(() => { const v = parseFloat(p.selling_price ?? p.sellingPrice ?? 0); return Number.isInteger(v) ? v.toString() : v.toFixed(2); })()}
+                ₹{formatRate(p.selling_price ?? p.sellingPrice ?? 0)}
               </span>
             </>
           )}
@@ -121,37 +133,40 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
 
         {/* Size */}
         <div>
-          <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Size</label>
-          <input ref={sizeInputRef} type="text" value={newItem.size || ''} onChange={(e) => setNewItem({ ...newItem, size: e.target.value })} className="w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none" placeholder="e.g. 1Kg" />
+          <label htmlFor="addcustome-size" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Size</label>
+          <input id="addcustome-size" ref={sizeInputRef} type="text" value={newItem.size || ''} onChange={(e) => setNewItem({ ...newItem, size: e.target.value })} className="w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none" placeholder="e.g. 1Kg" />
           <div className="h-5"></div>
         </div>
 
         {/* Qty */}
         <div>
-          <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Qty</label>
+          <label htmlFor="co-qty" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Qty</label>
           <input
-            ref={quantityInputRef} type="number" min="0.001" step="0.001" value={newItem.quantity}
+            id="co-qty" ref={quantityInputRef} type="number" min="0.001" step="0.001" value={newItem.quantity}
             onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value })}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddItem(); } }}
-            className={`w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none ${formErrors.quantity ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
+            className={inputClass(!!formErrors.quantity)} aria-invalid={formErrors.quantity ? true : undefined} aria-describedby={formErrors.quantity ? 'co-qty-error' : undefined}
             placeholder="0"
           />
-          <div className="h-5">
-            {formErrors.quantity && <p className="text-xs text-[#BA1A1A] flex items-center gap-1 mt-0.5"><AlertCircle size={12} />{formErrors.quantity}</p>}
+          <div className="min-h-[1.25rem]">
+            <FieldError id="co-qty-error">{formErrors.quantity}</FieldError>
           </div>
         </div>
 
         {/* Rate (Selling Price) */}
         <div>
-          <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Rate</label>
-          <input
-            type="number" min="0" step="0.01" value={newItem.sellingPrice || ''}
+          <label htmlFor="co-rate" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Rate</label>
+          <RateInput
+            id="co-rate"
+            value={newItem.sellingPrice || ''}
             onChange={(e) => setNewItem({ ...newItem, sellingPrice: e.target.value })}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddItem(); } }}
-            className="w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none"
-            placeholder="₹ 0.00"
+            className={inputClass(!!formErrors.sellingPrice)} aria-invalid={formErrors.sellingPrice ? true : undefined} aria-describedby={formErrors.sellingPrice ? 'co-rate-error' : undefined}
+            placeholder="₹ 0"
           />
-          <div className="h-5"></div>
+          <div className="min-h-[1.25rem]">
+            <FieldError id="co-rate-error">{formErrors.sellingPrice}</FieldError>
+          </div>
         </div>
 
         {/* Unit */}
@@ -167,14 +182,14 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
 
         {/* Item Remark */}
         <div>
-          <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Item Remark</label>
-          <input type="text" value={newItem.itemRemark || ''} onChange={(e) => setNewItem({ ...newItem, itemRemark: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddItem(); } }} className="w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none" placeholder="Optional note..." />
+          <label htmlFor="addcustome-item-remark" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">Item Remark</label>
+          <input id="addcustome-item-remark" type="text" value={newItem.itemRemark || ''} onChange={(e) => setNewItem({ ...newItem, itemRemark: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddItem(); } }} className="w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none" placeholder="Optional note..." />
           <div className="h-5"></div>
         </div>
 
         {/* Add Button */}
         <div>
-          <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1 invisible">Add</label>
+          <span aria-hidden="true" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1 invisible">Add</span>
           <button onClick={handleAddItem} className="w-full text-white py-[11px] rounded-lg font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-all active:scale-95 shadow-md shadow-[#2563EB]/20 cursor-pointer" style={{ background: 'linear-gradient(135deg, #004AC6 0%, #2563EB 100%)' }}>
             <Plus size={16} />
             <span>Add Item</span>
@@ -224,13 +239,14 @@ const AddCustomerOrder = () => {
   const [orderDate, setorderDate] = useState(getLocalDateString());
   const [customorderNo, setCustomorderNo] = useState('');
   const [formErrors, setFormErrors] = useState({});
-  const [isEditing, setIsEditing] = useState(false);
+  const [, setIsEditing] = useState(false);
   const [isSaved, setIsSaved] = useState(true);
   const [currentorderId, setCurrentorderId] = useState(orderNo || '');
   const [notFound, setNotFound] = useState(false);
   const [editIndex, setEditIndex] = useState(-1);
 
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentError, setPaymentError] = useState('');
   const [paymentType, setPaymentType] = useState('Cash');
   const [paymentDate, setPaymentDate] = useState(getLocalDateString());
   const PAYMENT_TYPES = ['Cash', 'UPI', 'Bank', 'Cheque'];
@@ -314,7 +330,7 @@ const AddCustomerOrder = () => {
               const prod = !item.is_temporary ? (products.find((p) => p.code === item.product_code) || {}) : {};
               const baseName = item.product_name || item.resolved_name || prod.name || item.product_code;
               const nameWithSpaces = formatName(baseName);
-              const quantity = parseFloat(item.quantity).toFixed(2);
+              const quantity = normalizeQty(item.quantity);
               return { ...item, productName: nameWithSpaces, size: item.product_size || item.resolved_size || prod.size || '', code: item.product_code, quantity, sellingPrice: item.selling_price != null ? item.selling_price.toString() : '', packingType: item.packing_type || item.resolved_packing_type || prod.packing_type || DEFAULT_PACKING_TYPE, itemRemark: item.item_remark || '', isTemporary: item.is_temporary === 1 };
             });
             setorderItems(processedItems);
@@ -359,13 +375,20 @@ const AddCustomerOrder = () => {
 
   const validateForm = () => {
     const errors = {};
-    if (!newItem.productName) errors.productName = 'Product is required';
+    if (!newItem.productName) errors.productName = 'Select or type a product';
     if (!newItem.quantity) {
-      errors.quantity = 'Quantity is required';
+      errors.quantity = 'Enter a quantity';
     } else if (parseFloat(newItem.quantity) <= 0) {
-      errors.quantity = 'Please enter valid quantity';
+      errors.quantity = 'Must be above 0';
+    }
+    if (newItem.sellingPrice !== '' && newItem.sellingPrice != null) {
+      const rate = Number(newItem.sellingPrice);
+      if (!Number.isFinite(rate) || rate < 0) errors.sellingPrice = 'Enter a valid rate';
+      else if (rateProblem(rate)) errors.sellingPrice = 'At most 2 decimals';
     }
     setFormErrors(errors);
+    const firstBad = ['productName', 'quantity', 'sellingPrice'].find((k) => errors[k]);
+    if (firstBad) document.getElementById({ productName: 'co-product', quantity: 'co-qty', sellingPrice: 'co-rate' }[firstBad])?.focus();
     return Object.keys(errors).length === 0;
   };
 
@@ -375,7 +398,7 @@ const AddCustomerOrder = () => {
     if (isNaN(quantity) || quantity <= 0) { toast.error('Please enter valid Quantity'); return; }
     const isAdHoc = !newItem.code;
     const productCode = isAdHoc ? generateProductCode(newItem.productName, newItem.size) : newItem.code;
-    const neworderItem = { code: productCode || null, product_code: productCode || null, productName: newItem.productName, size: newItem.size || '', quantity: quantity.toFixed(3), sellingPrice: newItem.sellingPrice || '', packingType: newItem.packingType, itemRemark: newItem.itemRemark || '', isTemporary: isAdHoc };
+    const neworderItem = { code: productCode || null, product_code: productCode || null, productName: newItem.productName, size: newItem.size || '', quantity: normalizeQty(quantity), sellingPrice: newItem.sellingPrice || '', packingType: newItem.packingType, itemRemark: newItem.itemRemark || '', isTemporary: isAdHoc };
     if (editIndex > -1) { const updated = [...orderItems]; updated[editIndex] = neworderItem; setorderItems(updated); setEditIndex(-1); toast.success('Item updated successfully'); } else { setorderItems([...orderItems, neworderItem]); toast.success('Item added successfully'); }
     setNewItem({ code: '', productName: '', size: '', quantity: '', sellingPrice: '', packingType: DEFAULT_PACKING_TYPE, itemRemark: '' });
     setFormErrors({});
@@ -400,11 +423,12 @@ const AddCustomerOrder = () => {
     setBuyer(cust.name); setCustomerId(cust.customer_id); setAddress(cust.address); setMobileNo(cust.mobile); setShowCustDropdown(false); setHighlightedCustIndex(-1);
   };
 
-  const handleSave = async () => {
+  const handleSaveNow = async () => {
     if (!customerId) { toast.error('Please select a valid customer'); return; }
     if (orderItems.length === 0) { toast.error('Add at least one item'); return; }
     const payAmt = parseFloat(paymentAmount || 0);
-    if (payAmt < 0) { toast.error('Payment amount must be positive'); return; }
+    const payProblem = (!Number.isFinite(payAmt) || payAmt < 0) ? 'Cannot be negative' : (!Number.isInteger(payAmt) ? 'Whole rupees only' : '');
+    if (payProblem) { setPaymentError(payProblem); document.getElementById('co-payment')?.focus(); return; }
     const payload = {
       customer_id: customerId, order_date: orderDate, remark, status,
       items: orderItems.map(i => ({ product_code: i.code || i.product_code || null, product_name: i.productName || '', product_size: i.size || '', packing_type: i.packingType || '', quantity: parseFloat(i.quantity), selling_price: i.sellingPrice || null, item_remark: i.itemRemark || '', is_temporary: i.isTemporary ? 1 : 0 })),
@@ -442,6 +466,15 @@ const AddCustomerOrder = () => {
     } catch (err) { console.error('Error deleting order:', err); toast.error('An error occurred while deleting. Please try again.'); }
   };
 
+  // Double-submit guard: a second Ctrl+S / click while the first save is still running is ignored
+  // (before, two quick presses created two documents).
+  const savingRef = useRef(false);
+  const handleSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try { await handleSaveNow(); } finally { savingRef.current = false; }
+  };
+
   // Ctrl+S save shortcut (ref-based to avoid stale closure)
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -449,6 +482,7 @@ const AddCustomerOrder = () => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
+        if (e.repeat) return;   // holding the keys down must not fire repeated saves
         if (showDeleteModal) return;
         handleSaveRef.current();
       }
@@ -474,29 +508,14 @@ const AddCustomerOrder = () => {
     };
   }, [isDirty, currentorderId, isNewOrder]);
 
-  // ─── Printer state ───
-  const [showPrinterModal, setShowPrinterModal] = useState(false);
-  const [printerList, setPrinterList] = useState([]);
-  const [selectedPrinter, setSelectedPrinter] = useState('');
-  const [pendingPDFData, setPendingPDFData] = useState(null);
-  const [isPrinting, setIsPrinting] = useState(false);
+  // Print / Save-as-PDF: one shared behaviour and set of messages for every printable page
+  const pdf = usePdfActions();
 
-  const showPrinterSelection = (pdfResult) => {
-    setPendingPDFData(pdfResult);
-    window.api.invoke('print:listPrinters').then((res) => {
-      setPrinterList(res.success ? res.printers.filter(p => p && p.trim()) : []);
-      setSelectedPrinter('');
-      setShowPrinterModal(true);
-    }).catch(() => {
-      setPrinterList([]);
-      setSelectedPrinter('');
-      setShowPrinterModal(true);
-    });
-  };
+  const showPrinterSelection = (generate) => pdf.openPdf(generate);
 
   const handlePrint = () => {
     try {
-      const result = generateOrderPDF({
+      showPrinterSelection((paper) => generateOrderPDF({
         orderType: 'Customer Order',
         orderId: customorderNo,
         orderDate,
@@ -508,57 +527,18 @@ const AddCustomerOrder = () => {
         orderItems,
         printMarathi: false,
         marathiNames: {},
-      });
-      showPrinterSelection(result);
+        paper,
+        // the advance payment is printed on the order too
+        paymentAmount: parseFloat(paymentAmount || 0),
+        paymentType,
+        paymentDate,
+      }));
     } catch (err) {
       console.error('PDF generation failed:', err);
       toast.error('Failed to generate PDF: ' + (err.message || 'Unknown error'));
     }
   };
   handlePrintRef.current = handlePrint;
-
-  const handleConfirmPrint = async () => {
-    if (!pendingPDFData) return;
-    setIsPrinting(true);
-    try {
-      const res = await window.api.invoke('print:pdf', {
-        pdfBase64: pendingPDFData.pdfBase64,
-        printerName: selectedPrinter || undefined,
-        fileName: pendingPDFData.fileName,
-      });
-      if (res.success) {
-        toast.success('Print job sent successfully');
-      } else {
-        toast.error(res.error || 'Failed to print');
-      }
-    } catch (err) {
-      toast.error('Print failed: ' + (err.message || 'Unknown error'));
-    } finally {
-      setIsPrinting(false);
-      setShowPrinterModal(false);
-      setPendingPDFData(null);
-    }
-  };
-
-  const handleDownloadPDF = () => {
-    if (!pendingPDFData) return;
-    const byteChars = atob(pendingPDFData.pdfBase64);
-    const byteNumbers = new Array(byteChars.length);
-    for (let i = 0; i < byteChars.length; i++) {
-      byteNumbers[i] = byteChars.charCodeAt(i);
-    }
-    const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${pendingPDFData.fileName}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
-    toast.success('PDF downloaded');
-    setShowPrinterModal(false);
-    setPendingPDFData(null);
-  };
 
   const getStatusColor = (s) => {
     const val = (s || '').toLowerCase();
@@ -589,22 +569,15 @@ const AddCustomerOrder = () => {
 
       {/* Printer Selection Modal */}
       <PrinterSelectionModal
-        isOpen={showPrinterModal}
-        onClose={() => { setShowPrinterModal(false); setPendingPDFData(null); }}
-        printers={printerList}
-        selectedPrinter={selectedPrinter}
-        onSelectPrinter={setSelectedPrinter}
-        onPrint={handleConfirmPrint}
-        onDownload={handleDownloadPDF}
-        isPrinting={isPrinting}
+        {...pdf.modalProps}
         title="Print Customer Order"
-        subtitle={pendingPDFData?.fileName || 'Customer Order'}
+        subtitle={pdf.pending?.fileName || 'Customer Order'}
       />
 
       {/* ─── Top App Bar ─── */}
       <header className="bg-[#F7F9FB] flex justify-between items-center px-8 py-5 print:hidden">
         <div className="flex items-center gap-4">
-          <button onClick={() => navigate('/orders/customers', { state: { returnedFromOrder: customorderNo || orderNo } })} className="p-2 hover:bg-[#ECEEF0] rounded-full transition-colors cursor-pointer">
+          <button aria-label="Back to customer orders" onClick={() => navigate('/orders/customers', { state: { returnedFromOrder: customorderNo || orderNo } })} className="p-2 hover:bg-[#ECEEF0] rounded-full transition-colors cursor-pointer">
             <ArrowLeft size={20} className="text-[#191C1E]" />
           </button>
           <h2 className="text-xl font-bold text-[#191C1E]">{orderNo ? 'Edit Customer Order' : 'New Customer Order'}</h2>
@@ -621,10 +594,10 @@ const AddCustomerOrder = () => {
         <section className="bg-white p-8 rounded-xl shadow-sm border border-[#C3C6D7]/10 print:shadow-none print:border-none print:p-0 print:m-0" ref={printRef}>
           <div className="hidden print:block text-center mb-2">
             <h1 className="text-2xl font-bold">Customer Order</h1>
-            <p className="text-xs text-gray-600">Order No: {customorderNo} | Date: {orderDate}</p>
+            <p className="text-xs text-gray-600">Order No: {customorderNo} | Date: {formatDMY(orderDate)}</p>
           </div>
 
-          <h3 className="text-[0.65rem] font-bold text-[#434655] uppercase tracking-[0.1em] mb-6 print:hidden">Customer Details</h3>
+          <h3 className="text-[0.65rem] font-semibold text-[#434655] uppercase tracking-[0.1em] mb-6 print:hidden">Customer Details</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-6 print:gap-y-2 print:gap-x-4">
             {/* Customer Name */}
             <SearchableDropdown
@@ -666,26 +639,26 @@ const AddCustomerOrder = () => {
 
             {/* Mobile */}
             <div className="flex flex-col space-y-2">
-              <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Mobile Number</label>
-              <input type="text" value={mobileNo} onChange={(e) => setMobileNo(e.target.value)} className="w-full bg-[#ECEEF0] border-none rounded-lg py-3 px-4 text-sm text-[#434655] font-medium outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all" placeholder="Mobile number" />
+              <label htmlFor="addcustome-mobile-number" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Mobile Number</label>
+              <input id="addcustome-mobile-number" type="text" value={mobileNo} onChange={(e) => setMobileNo(e.target.value)} className="w-full bg-[#ECEEF0] border-none rounded-lg py-3 px-4 text-sm text-[#434655] font-medium outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all" placeholder="Mobile number" />
             </div>
 
             {/* Address */}
             <div className="flex flex-col space-y-2">
-              <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Address</label>
-              <textarea value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-[#ECEEF0] border-none rounded-lg py-3 px-4 text-sm text-[#434655] font-medium outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all resize-none" placeholder="Address" rows="1" />
+              <label htmlFor="addcustome-address" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Address</label>
+              <textarea id="addcustome-address" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-[#ECEEF0] border-none rounded-lg py-3 px-4 text-sm text-[#434655] font-medium outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all resize-none" placeholder="Address" rows="1" />
             </div>
           </div>
         </section>
 
         {/* ─── Order Details ─── */}
         <section className="bg-white p-8 rounded-xl shadow-sm border border-[#C3C6D7]/10 print:hidden">
-          <h3 className="text-xs font-bold text-[#434655] uppercase tracking-wider mb-6 print:hidden">Order Details</h3>
+          <h3 className="text-xs font-semibold text-[#434655] uppercase tracking-wider mb-6 print:hidden">Order Details</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-6 print:gap-y-2 print:gap-x-4">
             {/* Order Date */}
             <div className="flex flex-col space-y-2">
-              <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Order Date</label>
-              <input type="date" value={orderDate} onChange={(e) => setorderDate(e.target.value)} className="w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all" />
+              <label htmlFor="addcustome-order-date" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Order Date</label>
+              <DateInput id="addcustome-order-date" value={orderDate} onChange={(e) => setorderDate(e.target.value)} className="w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all" />
             </div>
 
             {/* Status */}
@@ -698,21 +671,21 @@ const AddCustomerOrder = () => {
 
             {/* Remark */}
             <div className="flex flex-col space-y-2">
-              <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Order Remark</label>
-              <input type="text" value={remark} onChange={(e) => setRemark(e.target.value)} className="w-full bg-white border border-[#C3C6D7]/20 rounded-lg py-3 px-4 text-sm font-medium outline-none focus:ring-2 focus:ring-[#2563EB]/20" placeholder="Add notes or instructions..." />
+              <label htmlFor="addcustome-order-remark" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Order Remark</label>
+              <input id="addcustome-order-remark" type="text" value={remark} onChange={(e) => setRemark(e.target.value)} className="w-full bg-white border border-[#C3C6D7]/20 rounded-lg py-3 px-4 text-sm font-medium outline-none focus:ring-2 focus:ring-[#2563EB]/20" placeholder="Add notes or instructions..." />
             </div>
           </div>
         </section>
 
         {/* ─── Quick Add Item ─── */}
-        <AddItemForm newItem={newItem} setNewItem={setNewItem} handleAddItem={handleAddItem} products={products} formErrors={formErrors} productNameInputRef={productNameInputRef} />
+        <AddItemForm newItem={newItem} setNewItem={setNewItem} handleAddItem={handleAddItem} products={products} formErrors={formErrors} setFormErrors={setFormErrors} productNameInputRef={productNameInputRef} />
 
         {/* ─── Items Table ─── */}
         <section className="bg-white rounded-xl overflow-hidden border border-[#C3C6D7]/10 shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="text-[0.65rem] font-bold text-[#434655] uppercase tracking-widest border-b border-[#C3C6D7]/10">
+                <tr className="text-[0.65rem] font-semibold text-[#434655] uppercase tracking-widest border-b border-[#C3C6D7]/10">
                   <th className="px-8 py-5 w-16 print:px-2 print:py-1 print:text-[10px]">S.No</th>
                   <th className="px-8 py-5 print:px-2 print:py-1 print:text-[10px]">Item Name</th>
                   <th className="px-8 py-5 print:px-2 print:py-1 print:text-[10px]">Size</th>
@@ -730,13 +703,13 @@ const AddCustomerOrder = () => {
                     <td className="px-8 py-5 text-sm font-bold text-[#191C1E] print:px-2 print:py-1 print:text-[10px]" style={{ maxWidth: '200px', wordWrap: 'break-word', whiteSpace: 'normal' }}>{item.productName}</td>
                     <td className="px-8 py-5 text-sm text-[#434655] print:px-2 print:py-1 print:text-[10px]">{item.size || '-'}</td>
                     <td className="px-8 py-5 text-sm font-medium text-[#191C1E] text-right print:px-2 print:py-1 print:text-[10px]">{formatQty(item.quantity)}</td>
-                    <td className="px-8 py-5 text-sm font-medium text-[#191C1E] print:px-2 print:py-1 print:text-[10px]">{item.sellingPrice ? (Number.isInteger(parseFloat(item.sellingPrice)) ? parseFloat(item.sellingPrice).toString() : parseFloat(item.sellingPrice).toFixed(2)) : '-'}</td>
+                    <td className="px-8 py-5 text-sm font-medium text-[#191C1E] print:px-2 print:py-1 print:text-[10px]">{item.sellingPrice ? formatRate(item.sellingPrice) : '-'}</td>
                     <td className="px-8 py-5 text-sm text-[#434655] print:px-2 print:py-1 print:text-[10px]">{item.packingType}</td>
                     <td className="px-8 py-5 text-sm text-[#434655] print:px-2 print:py-1 print:text-[10px]" style={{ maxWidth: '150px', wordWrap: 'break-word', whiteSpace: 'normal' }}>{item.itemRemark || '-'}</td>
                     <td className="px-8 py-5 text-center print:hidden">
                       <div className="flex items-center justify-center gap-1">
-                        <button onClick={() => handleEditItem(index)} className="p-2 rounded-lg text-[#434655] hover:text-[#004AC6] hover:bg-white transition-all cursor-pointer"><Edit size={16} /></button>
-                        <button onClick={() => handleDeleteItem(index)} className="p-2 rounded-lg text-[#434655] hover:text-[#DC2626] hover:bg-red-50 transition-all cursor-pointer"><Trash2 size={16} /></button>
+                        <button aria-label={`Edit item ${item.productName}`} onClick={() => handleEditItem(index)} className="p-2 rounded-lg text-[#434655] hover:text-[#004AC6] hover:bg-white transition-all cursor-pointer"><Edit size={16} /></button>
+                        <button aria-label={`Delete item ${item.productName}`} onClick={() => handleDeleteItem(index)} className="p-2 rounded-lg text-[#434655] hover:text-[#DC2626] hover:bg-red-50 transition-all cursor-pointer"><Trash2 size={16} /></button>
                       </div>
                     </td>
                   </tr>
@@ -752,19 +725,20 @@ const AddCustomerOrder = () => {
         {/* ─── Bottom: Payment + Actions ─── */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start print:hidden">
           <div className="bg-white p-8 rounded-xl shadow-sm border border-[#C3C6D7]/10 space-y-6">
-            <h4 className="text-[0.65rem] font-bold text-[#434655] uppercase tracking-[0.1em]">Payment / Advance Received</h4>
+            <h4 className="text-[0.65rem] font-semibold text-[#434655] uppercase tracking-[0.1em]">Payment / Advance Received</h4>
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-[#434655]">Date</span>
-                <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="w-40 text-right bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm font-medium outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all" />
+                <DateInput aria-label="Advance payment date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className="w-40 text-right bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm font-medium outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all" />
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-[#434655]">Amount (₹)</span>
-                <input type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} className="w-32 text-right bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm font-medium outline-none focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all" placeholder="0.00" min="0" />
+                <WholeNumberInput aria-label="Advance payment amount" id="co-payment" value={paymentAmount} onChange={(e) => { setPaymentAmount(e.target.value); setPaymentError(''); }} aria-invalid={paymentError ? true : undefined} aria-describedby={paymentError ? 'co-payment-error' : undefined} className={`w-32 text-right bg-[#F2F4F6] border-none rounded-lg py-2.5 px-3 text-sm font-medium outline-none focus:bg-white focus:ring-2 transition-all ${paymentError ? 'ring-2 ring-[#BA1A1A]/40 focus:ring-[#BA1A1A]/50' : 'focus:ring-[#004AC6]/15'}`} placeholder="0" />
               </div>
+              {paymentError && <div className="flex justify-end -mt-2"><FieldError id="co-payment-error">{paymentError}</FieldError></div>}
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-[#434655]">Type</span>
-                <SelectDropdown
+                <SelectDropdown aria-label="Advance payment type"
                   value={paymentType}
                   onChange={(e) => setPaymentType(e.target.value)}
                   options={PAYMENT_TYPES}
@@ -781,7 +755,7 @@ const AddCustomerOrder = () => {
               {(currentorderId && !isNewOrder) && (
                 <button
                   onClick={() => setShowDeleteModal(true)}
-                  className="cursor-pointer px-6 py-3 bg-[#DC2626] text-white font-bold text-xs uppercase rounded-xl shadow-lg shadow-[#DC2626]/20 hover:bg-red-700 active:scale-95 transition-all flex items-center gap-2"
+                  className="cursor-pointer px-6 py-3 bg-[#DC2626] text-white font-semibold text-xs uppercase rounded-xl shadow-lg shadow-[#DC2626]/20 hover:bg-red-700 active:scale-95 transition-all flex items-center gap-2"
                 >
                   <Trash2 size={18} />
                   Delete Order
@@ -793,7 +767,7 @@ const AddCustomerOrder = () => {
               {isDirty ? (
                 <button
                   onClick={handleSave}
-                  className="cursor-pointer px-12 py-3 bg-gradient-to-br from-[#004AC6] to-[#2563EB] text-white font-bold text-xs uppercase rounded-xl shadow-lg shadow-[#004AC6]/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
+                  className="cursor-pointer px-12 py-3 bg-gradient-to-br from-[#004AC6] to-[#2563EB] text-white font-semibold text-xs uppercase rounded-xl shadow-lg shadow-[#004AC6]/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
                 >
                   <Save size={18} />
                   Save & Confirm
@@ -801,7 +775,7 @@ const AddCustomerOrder = () => {
               ) : (currentorderId || !isNewOrder) && (
                 <button
                   onClick={handlePrint}
-                  className="cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-bold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2"
+                  className="cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-semibold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2"
                 >
                   <Printer size={18} />
                   Print Order
@@ -814,35 +788,30 @@ const AddCustomerOrder = () => {
 
       {/* ─── Delete Confirmation — Stitch Glass Overlay ─── */}
       {showDeleteModal && (
-        <div
+        <div role="presentation"
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 print:hidden outline-none"
           style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-order-heading"
-          tabIndex={-1}
-          ref={deleteModalRef}
           onKeyDown={(e) => { if (e.key === 'Escape') { setShowDeleteModal(false); setDeleteAlsoPayment(false); } }}
           onClick={(e) => { if (e.target === e.currentTarget) { setShowDeleteModal(false); setDeleteAlsoPayment(false); } }}
         >
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-order-heading" tabIndex={-1} ref={deleteModalRef} className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 outline-none">
             <div className="w-12 h-12 rounded-full bg-red-100/50 flex items-center justify-center text-red-600 mb-6 mx-auto"><Trash2 size={28} /></div>
-            <h2 id="delete-order-heading" className="text-2xl font-extrabold text-[#0F172A] tracking-tight mb-3 text-center">Delete Order?</h2>
+            <h2 id="delete-order-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3 text-center">Delete Order?</h2>
             <p className="text-[#434655] leading-relaxed mb-6 text-center">Are you sure you want to delete this order? This action cannot be undone.</p>
             {/* Show payment checkbox only when there's a linked payment */}
             {parseFloat(originalOrderData?.payment_amount || 0) > 0 && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6">
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
+                <label htmlFor="delete-also-payment" className="flex items-start gap-3 cursor-pointer">
+                  <input id="delete-also-payment"
                     type="checkbox"
                     checked={deleteAlsoPayment}
                     onChange={(e) => setDeleteAlsoPayment(e.target.checked)}
                     className="w-5 h-5 mt-0.5 rounded border-amber-300 text-red-600 focus:ring-red-500/20 cursor-pointer shrink-0"
                   />
-                  <div>
-                    <span className="text-sm font-bold text-amber-800 block">Also delete ₹{parseFloat(originalOrderData.payment_amount).toLocaleString('en-IN')} payment from ledger (Jama)</span>
+                  <span className="block">
+                    <span className="text-sm font-bold text-amber-800 block">Also delete ₹{formatWhole(originalOrderData.payment_amount)} payment from ledger (Jama)</span>
                     <span className="text-xs text-amber-600 mt-1 block">If unchecked, only the order will be deleted. The payment entry will remain in the customer's account.</span>
-                  </div>
+                  </span>
                 </label>
               </div>
             )}

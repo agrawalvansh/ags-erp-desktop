@@ -1,9 +1,9 @@
 # AGS ERP Desktop — Complete Feature List
 
-> **Version:** 2.6.2  
+> **Version:** 2.7.0  
 > **Platform:** Electron
 > **Database:** SQLite (better-sqlite3)  
-> **Last Updated:** July 2026
+> **Last Updated:** November 2026
 
 ---
 
@@ -43,6 +43,7 @@
 | 2.16 | Keyboard Shortcuts | Global shortcut system via `useGlobalShortcuts` hook — Ctrl+S (save), Ctrl+N (new), Ctrl+P (print), Ctrl+F (search), Alt+1/2/3 (navigate), Ctrl+/ (cheat sheet), F5 (refresh), Escape (close modal) |
 | 2.17 | Shortcuts Cheat Sheet | Ctrl+/ opens `ShortcutsModal` with grouped shortcut reference — keyboard key styling, glass overlay |
 | 2.18 | No Default Electron Menu | Default Chromium menu removed via `Menu.setApplicationMenu(null)` to prevent built-in handlers intercepting app shortcuts |
+| 2.19 | Hover Sidebar | Slim 72 px icon rail that opens to the full 240 px menu when you point at it or tab into it — it opens **over** the page without moving the content; a pin button keeps it open (remembered in `localStorage`); sits above sticky headers and below dialogs |
 
 ---
 
@@ -96,6 +97,10 @@
 | 3.44 | Overdue Detection | If `payment_due_days > 0` and invoice is not paid by that many days after `invoice_date`, status flips to `overdue` and a notification is created. |
 | 3.45 | Status Auto-Recalculation | `recalculateInvoiceStatus()` runs after every payment add/edit/delete and on invoice update. Manages notification creation/deletion. |
 | 3.46 | Private Note Toggle | Checkbox to mark remark as private (excluded from print) |
+| 3.47 | Decimal Rates | Rate on a line may have up to **2 decimals** (4.50, 12.25) via the shared `RateInput`; quantity up to 3 decimals; line amount = quantity × rate kept to 3 decimals, shown exactly |
+| 3.48 | Single Rounding Rule | The grand total is rounded **once** (half-up) to a whole rupee — in the backend (`shared/invoiceTotals.js`), so screen = PDF = database = ledger; refused: negative rate, a third decimal |
+| 3.49 | Shared Calculation Summary & Payment History | Same summary, payment-history card (status badge, paid / balance strip, totals) and output preferences on Invoice and Quick Sale; payments and charges are whole-rupee boxes with inline messages |
+| 3.50 | One Status Rule | Status (paid / partially paid / awaiting / overdue) comes from the payments **linked** to the invoice through a single function (`computeInvoiceStatus`) shared by the app and the migrations |
 
 ---
 
@@ -121,6 +126,8 @@
 | 4.16 | Highlighted Row | Flash-highlight for newly navigated-to product after edit |
 | 4.17 | Focus Next After Edit | After saving an edit, auto-scrolls to the next product in the list |
 | 4.18 | Print / Download PDF | Generate a B&W PDF of the full product catalog (with optional cost price column). Uses printer selection modal for print or direct download. Exports the currently filtered/sorted view. |
+| 4.19 | Exact Prices | Cost and selling price may have paise and are listed, edited, profit-calculated and printed exactly (₹4.50, ₹12); cost price is optional; margin is a share of the selling price |
+| 4.20 | Jump to Edited Product | After saving a product the list scrolls to it on whatever page it is (`products:locate`) |
 
 ---
 
@@ -146,6 +153,7 @@
 | 5.16 | Delete from List | Delete individual QS from the list view with glass overlay confirmation modal |
 | 5.17 | Unsaved Changes Detection | `isDirty` tracking + `useBlocker` + `NavigationWarningModal` |
 | 5.18 | Load by URL | Navigate to `/quick-sales/{qsId}` to load a specific quick sale |
+| 5.19 | Same Total Rule as Invoice | Quick-sale lines and total use the invoice rule (backend decides the total); decimal rates allowed; bad lines are refused with clear messages |
 
 ---
 
@@ -182,6 +190,9 @@
 | 6.27 | Invoice Status Badges | Maal entries table shows colour-coded status badges (Awaiting/Partial/Paid/Overdue) next to invoice numbers |
 | 6.28 | Link to Invoice (Jama) | When adding a Jama entry, checkbox + dropdown to link payment to an unpaid invoice. Auto-fills remark, triggers status recalculation. |
 | 6.29 | Unpaid Invoice Dropdown | Fetches invoices with status `awaiting_payment`, `partially_paid`, or `overdue` for the customer. Shows balance due and status indicator. |
+| 6.30 | Ledger Entries by Row Id | Manual Maal / Jama entries are edited and deleted by their **row id** together with the customer — a number never identifies an entry, so entries that share a number with another customer are safe; an invoice's own ledger row is changed only through the invoice |
+| 6.31 | Database Guard | Two database triggers (`shared/ledgerGuards.js`, re-created at every start) refuse a ledger row that carries another customer's invoice number |
+| 6.32 | Ledger Layout | Maal and Jama tables always side by side; the remark sits under the invoice number / payment type in a small scrollable box |
 
 ---
 
@@ -207,6 +218,7 @@
 | 7.16 | Print Ledger | Print account statement via printer selection |
 | 7.17 | PDF Download | Download account statement as PDF (via `jsPDF`) |
 | 7.18 | Payment Reminder | Same as customer reminder (toggle, days, trigger, rollback) |
+| 7.19 | Ledger Entries by Row Id | Supplier entries are edited, deleted and bulk-deleted by row id **and supplier**; a bill number never identifies an entry |
 
 ---
 
@@ -235,6 +247,7 @@
 | 8.19 | Sort Orders | Sort by date, customer name, status |
 | 8.20 | Delete from List | Delete individual order from list view with confirmation modal |
 | 8.21 | Load by URL | Navigate to `/orders/customers/{orderId}` to load a specific order |
+| 8.22 | Optional Decimal Rate, Exact Quantity | Order rate is optional and may have paise; quantities keep 3 decimals exactly (0.125 stays 0.125); the advance is a whole-rupee amount |
 
 ---
 
@@ -259,6 +272,7 @@
 | 9.15 | PDF Download | Download order as PDF |
 | 9.16 | Unsaved Changes Detection | `isDirty` + `useBlocker` + `NavigationWarningModal` |
 | 9.17 | Load by URL | Navigate to `/orders/suppliers/{orderId}` to load a specific order |
+| 9.18 | Optional Decimal Rate, Exact Quantity | Same rules as customer orders (price instead of rate) |
 
 ---
 
@@ -313,6 +327,10 @@
 | 12.11 | Print-Hidden Elements | All interactive elements use `print:hidden` class to be excluded from print output |
 | 12.12 | Loading Overlay During Print | `PageLoader` overlay variant blocks UI during Marathi translation before printing |
 | 12.13 | Print / Download — Price List | Generate full product catalog PDF (via `generatePriceListPDF`). Includes optional cost price column. Exports currently filtered/sorted view. |
+| 12.14 | A5 / A4 Paper | Paper size is chosen in the print dialog on every printing page (default A5) with layouts tuned per paper |
+| 12.15 | Shared Save-as-PDF / Print | One helper (`usePdfActions`) gives every page the same native Save dialog and clear success / cancel / error messages ("PDF saved" with a folder button) |
+| 12.16 | Instant Printer List | Printer list and the default printer's name load in milliseconds through Electron instead of a script |
+| 12.17 | Ledger PDFs | Maal and Jama tables start at the same height (customer and supplier); a negative balance keeps its sign and reads "advance received / advance paid" |
 
 ---
 
@@ -341,6 +359,9 @@
 | 13.19 | Build System | Vite + Electron Builder (NSIS for Windows) |
 | 13.20 | Notification Engine | Backend generates payment reminder notifications based on configured days — runs on app startup and periodically |
 | 13.21 | Overdue Invoice Scanner | On app startup (2s delay), scans all non-paid invoices and flips to `overdue` if past due date. Creates notifications with `reminder_key` pattern. Pushes unread count to renderer. |
+| 13.22 | Data Migrations v2–v6 | Invoice totals, whole-rupee amounts, statuses, notification amounts, counters and settled accounts are migrated automatically once, each step in its own transaction with its own backup copy and a self-check (see `docs/migrations.md`) |
+| 13.23 | Release Tools | `npm run report:prod-readiness` judges a migration read-only (0 FAIL required); `npm run settle:invoices` marks approved settled accounts as paid (dry run first) |
+| 13.24 | Document Counter Guard | Document counters are raised to the highest existing number if they ever fall behind, so a new document cannot reuse a number |
 
 ---
 
@@ -371,6 +392,9 @@
 | 14.21 | Sticky Table Headers | Table `<thead>` uses `sticky top-0 z-10` to stay visible while scrolling through table rows |
 | 14.22 | Non-Sticky Pagination | Pagination footer is inside the scroll container — only visible when user scrolls to the last row |
 | 14.23 | Scrollbar-Hide Utility | `.scrollbar-hide` CSS class hides scrollbar while keeping scroll functionality. Used in NavBar. |
+| 14.24 | One Date Format | All dates shown `DD/MM/YYYY` through the app-owned `DateInput`; stored as `YYYY-MM-DD` |
+| 14.25 | Offline Font & Scale | Inter font is bundled (no network); one weight scale; one colour-token file |
+| 14.26 | Accessibility Guards | Every control has a name, dialogs trap and return focus, permanent unit tests (`a11yGuard`, `classConflicts`) and `npm run lint:a11y` keep it that way |
 
 ---
 
@@ -392,13 +416,13 @@
 | `/accounts/customers/edit/:id` | Edit customer | Accounts |
 | `/accounts/customers/:slug` | Customer detail (ledger) | Accounts |
 | `/accounts/customers/:slug/add/:type` | Add maal/jama entry | Accounts |
-| `/accounts/customers/:slug/edit/:type/:id` | Edit maal/jama entry | Accounts |
+| `/accounts/customers/:slug/edit/:type/:id` | Edit maal/jama entry (`:id` = the entry's row id) | Accounts |
 | `/accounts/suppliers` | Supplier list | Accounts |
 | `/accounts/suppliers/add` | Add supplier | Accounts |
 | `/accounts/suppliers/edit/:id` | Edit supplier | Accounts |
 | `/accounts/suppliers/:slug` | Supplier detail (ledger) | Accounts |
 | `/accounts/suppliers/:slug/add/:type` | Add maal/jama entry | Accounts |
-| `/accounts/suppliers/:slug/edit/:type/:id` | Edit maal/jama entry | Accounts |
+| `/accounts/suppliers/:slug/edit/:type/:id` | Edit maal/jama entry (`:id` = the entry's row id) | Accounts |
 | `/orders/customers` | Customer orders list | Orders |
 | `/orders/customers/add` | Create customer order | Orders |
 | `/orders/customers/:orderId` | Edit customer order | Orders |

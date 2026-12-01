@@ -1,110 +1,54 @@
-# AGS-ERP User Guide
+# AGS ERP — User Guide
 
-## 🗂️ Database Location
+## 🗂️ Where your data is
 
-After installing the desktop app, your `erp.db` database file is saved in:
-
-**Windows Location:**
-```
-C:\Users\[Your Username]\AppData\Roaming\AGS‑ERP\erp.db
-```
-
-**For your system specifically:**
-```
-"C:\Users\Vansh Agrawal\AppData\Roaming\ags-erp\erp.db"
-```
-
-### How to Access Your Database:
-1. **Via File Explorer:** Press `Win + R`, type `%APPDATA%\AGS‑ERP` and press Enter
-2. **Via Command Line:** Navigate to `%APPDATA%\AGS‑ERP\`
-3. **Direct Path:** Copy the path above and paste in File Explorer address bar
-
-You can open this `.db` file with:
-- SQLite Browser (DB Browser for SQLite)
-- SQLite command line tools
-- Any SQLite-compatible database viewer
-
-## 🔄 Future Updates & Data Safety
-
-### Automatic Updates
-Your app is now configured with **automatic update checking**:
-- App checks for updates on startup
-- Downloads updates in background
-- Prompts you when ready to install
-- **Your data is completely safe** during updates
-
-### Data Safety Guarantee
-✅ **Your database (`erp.db`) is stored separately from the app**
-✅ **Updates only replace app files, never your data**
-✅ **Database location remains the same across all updates**
-✅ **All your products, customers, invoices, and accounts are preserved**
-
-### Manual Backup (Recommended)
-For extra safety, periodically copy your database:
-```
-From: C:\Users\Vansh Agrawal\AppData\Roaming\ags-erp
-To: Your backup location (e.g., OneDrive, external drive)
-```
-
-## 🚀 Development & Updates Workflow
-
-### For Adding New Features:
-1. **Develop** new features in your codebase
-2. **Test** thoroughly in development mode (`npm start`)
-3. **Update version** in `package.json`
-4. **Build** new version (`npm run build`)
-5. **Publish** to GitHub releases (for auto-updates)
-
-### Version Management:
-```json
-// In package.json
-"version": "1.0.0"  // Increment for each release
-```
-
-### Publishing Updates:
-1. Create GitHub release with new version tag
-2. Upload the built installer to the release
-3. Users will be automatically notified of the update
-
-## 📁 File Structure Overview
+Everything you enter (products, customers, invoices, accounts, orders) is stored in **one file**, `erp.db`, on your PC — not inside the program folder:
 
 ```
-AGS-ERP/
-├── User Data (Persistent across updates)
-│   └── C:\Users\[Username]\AppData\Roaming\AGS‑ERP\
-│       └── erp.db (Your database - NEVER deleted)
-│
-└── App Installation (Updated with new versions)
-    └── C:\Users\[Username]\AppData\Local\Programs\AGS‑ERP\
-        ├── AGS-ERP.exe
-        ├── resources\
-        └── Other app files
+C:\Users\<your user name>\AppData\Roaming\ags-erp\erp.db
 ```
+
+**To open the folder:** press `Win + R`, type `%APPDATA%\ags-erp` and press Enter.
+
+You can open `erp.db` read-only with any SQLite viewer (for example *DB Browser for SQLite*). **Do not edit it by hand** while the app is open.
+
+## 🔄 Installing a new version
+
+* Install the new version **over** the old one. The program files are replaced; **your `erp.db` stays where it is.**
+* The app has **no automatic update**: download the installer from the project's **GitHub Releases** page.
+* **Before you update, close the app and copy `erp.db` to a safe place** (another drive, a USB stick). This is your own safety copy.
+* **The first start after an update may update your data once** (for example version 2.7.0 rounds old invoice totals and payments to whole rupees by at most ₹0.50 and corrects invoice statuses). It takes a few seconds and happens automatically. Before each step the app saves a copy next to the database, named `erp.db.backup-v…`.
+* **If an error window appears at the first start:** do **not** keep working. Close the app, note the text of the message, put your safety copy back over `erp.db` and contact support.
+* The release notes of each version (`docs/RELEASE_NOTES_<version>.md`) say exactly what changes in your data.
+
+## 💾 Backups (recommended)
+
+Close the app, then copy `erp.db` to another drive or to cloud storage — **at least once a week**, and always before an update. The `erp.db.backup-v…` files are created only during updates; they are not a weekly backup.
+
+**To restore:** close the app, copy your backup over `%APPDATA%\ags-erp\erp.db`, start the app.
+
+## ✨ Good to know in daily use (since 2.7.0)
+
+* **Rates / prices** can have paise (for example ₹4.50). **Amounts you owe or are paid** (payments, ledger entries, packing / freight, order advances) are whole rupees. The invoice total is rounded once to a whole rupee.
+* **Dates** are shown as `DD/MM/YYYY`.
+* **The left menu** is a slim icon bar; point at it and it opens. The pin button keeps it open.
+* **Printing:** in the print window choose A5 or A4 and the printer; *Save as PDF* shows where the file was saved.
+* **Account ledgers:** an entry typed by hand can be edited or deleted on its own; an entry that belongs to an invoice is changed through the invoice.
 
 ## 🛠️ Troubleshooting
 
-### Database Issues:
-- **Can't find database:** Check the AppData path above
-- **Database locked:** Close all instances of the app
-- **Corrupted database:** Restore from your backup
-
-### Update Issues:
-- **Update fails:** Check internet connection
-- **Manual update:** Download latest installer from GitHub releases
-- **Rollback:** Reinstall previous version (data remains safe)
-
-### Icon Issues:
-- **Icon not showing:** Restart Windows to refresh icon cache
-- **Wrong icon:** Rebuild app with `npm run build`
+* **Can't find the database:** open `%APPDATA%\ags-erp`.
+* **"Database is locked":** close every copy of the app (also in the system tray) and try again.
+* **Damaged database / wrong numbers after an update:** close the app and restore your backup copy.
+* **Going back to an older version:** reinstall the older installer **and** restore the backup you made before the update — the newer version may have rounded old amounts, and the older version does not know that.
+* **Icon not showing:** restart Windows to refresh the icon cache.
 
 ## 📞 Support
 
-For issues or questions:
-1. Check this guide first
-2. Look for error messages in the app
-3. Check GitHub issues for similar problems
-4. Create new GitHub issue if needed
+1. Check this guide and the release notes first.
+2. Note any message the app shows (a screenshot helps).
+3. Open an issue on the project's GitHub page.
 
 ---
 
-**Remember:** Your data is always safe in the AppData folder, regardless of app updates or reinstalls!
+**Remember:** your data lives in `%APPDATA%\ags-erp` — keep a copy of it somewhere else.

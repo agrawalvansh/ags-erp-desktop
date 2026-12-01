@@ -10,7 +10,17 @@ import {
   DEFAULT_PACKING_TYPE
 } from '../../utils/productUtils';
 import SelectDropdown from '../../components/SelectDropdown';
+import RateInput from '../../components/RateInput';
+import { formatRateRupees } from '../../utils/formatMoney';
+import { formatDMYTime } from '../../utils/dateUtils';
 
+
+// The api answers { error } instead of throwing: turn it into an exception so the catch shows it and nothing continues
+// (before, a refused create still archived the old product and said "updated successfully").
+const must = (res) => {
+  if (!res || res.error || res.success === false) throw new Error(res?.error || 'The product could not be saved.');
+  return res;
+};
 
 const AddPriceListProduct = () => {
   const navigate = useNavigate();
@@ -79,9 +89,8 @@ const AddPriceListProduct = () => {
     const cost = Number(formData.costPrice) || 0;
     const sell = Number(formData.sellingPrice) || 0;
     const profit = sell - cost;
-    const percent = cost > 0
-      ? parseFloat(((profit / cost) * 100).toFixed(1))
-      : sell > 0 ? Infinity : 0;
+    // Margin = profit as a share of the SELLING price (so cost 0 -> 100%, never infinite)
+    const percent = sell > 0 ? Math.round((profit / sell) * 100) : 0;
     return { profit, percent };
   }, [formData.costPrice, formData.sellingPrice]);
 
@@ -89,9 +98,8 @@ const AddPriceListProduct = () => {
     const newErrors = {};
     if (!formData.productName) newErrors.productName = 'Product name is required';
     if (!formData.code) newErrors.code = 'Product code is required';
-    if (!formData.costPrice) newErrors.costPrice = 'Cost price is required';
     if (!formData.sellingPrice) newErrors.sellingPrice = 'Selling price is required';
-    if (Number(formData.costPrice) >= Number(formData.sellingPrice)) {
+    else if (Number(formData.costPrice) >= Number(formData.sellingPrice)) {
       newErrors.sellingPrice = 'Selling price must be greater than Cost price';
     }
     setErrors(newErrors);
@@ -103,6 +111,7 @@ const AddPriceListProduct = () => {
     if (!validateForm()) return;
     setSubmitting(true);
     try {
+      const costPrice = Number(formData.costPrice) || 0; // left empty = 0 (saved as 0)
       const allProducts = await window.api.getProducts();
       const codeExists = allProducts.some(p =>
         p.code.toLowerCase() === formData.code.toLowerCase() &&
@@ -118,31 +127,31 @@ const AddPriceListProduct = () => {
         if (originalCode !== formData.code) {
           const newProductBody = {
             code: formData.code, name: formData.productName, size: formData.size,
-            packing_type: formData.packingType, cost_price: Number(formData.costPrice),
+            packing_type: formData.packingType, cost_price: costPrice,
             selling_price: Number(formData.sellingPrice)
           };
-          await window.api.createProduct(newProductBody);
-          await window.api.deleteProduct(originalCode);
+          must(await window.api.createProduct(newProductBody));
+          must(await window.api.deleteProduct(originalCode));
           toast.success('Product updated successfully. Old product archived for historical records.');
         } else {
           const body = {
             code: formData.code, name: formData.productName, size: formData.size,
-            packing_type: formData.packingType, cost_price: Number(formData.costPrice),
+            packing_type: formData.packingType, cost_price: costPrice,
             selling_price: Number(formData.sellingPrice)
           };
-          await window.api.updateProduct({ id: paramCode, ...body });
+          must(await window.api.updateProduct({ id: paramCode, ...body }));
           toast.success('Product saved successfully');
         }
       } else {
         const body = {
           code: formData.code, name: formData.productName, size: formData.size,
-          packing_type: formData.packingType, cost_price: Number(formData.costPrice),
+          packing_type: formData.packingType, cost_price: costPrice,
           selling_price: Number(formData.sellingPrice)
         };
-        await window.api.createProduct(body);
+        must(await window.api.createProduct(body));
         toast.success('Product saved successfully');
       }
-      navigate('/price-list', { state: { editedProductCode: formData.code, focusNext: false } });
+      navigate('/price-list', { state: { editedProductCode: formData.code } });
     } catch (error) {
       toast.error(error.message);
       console.error('Error saving product:', error);
@@ -151,12 +160,16 @@ const AddPriceListProduct = () => {
     }
   };
 
+  // Back / Cancel: return to the list on the same page (and highlight this row when editing)
+  const goBackToList = () =>
+    navigate('/price-list', { state: editing ? { editedProductCode: paramCode } : { restoreView: true } });
+
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await window.api.deleteProduct(paramCode);
+      must(await window.api.deleteProduct(paramCode));
       toast.success('Product deleted successfully');
-      navigate('/price-list');
+      navigate('/price-list', { state: { restoreView: true } });
       return true;
     } catch (err) {
       toast.error(err.message);
@@ -183,25 +196,16 @@ const AddPriceListProduct = () => {
     }
   };
 
-  const formatCurrency = (val) =>
-    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }).format(val || 0);
+  const formatCurrency = (val) => formatRateRupees(val);
 
-  const formatTimestamp = (isoStr) => {
-    if (!isoStr) return '—';
-    try {
-      const d = new Date(isoStr);
-      if (isNaN(d.getTime())) return '—';
-      return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-        + ', ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-    } catch { return '—'; }
-  };
+  const formatTimestamp = (isoStr) => formatDMYTime(isoStr) || '—';
 
   return (
     <div className="min-h-screen bg-[#F7F9FB]">
       {/* ─── Top Bar ─── */}
       <header className="bg-[#F7F9FB] flex items-center gap-4 px-8 py-5">
         <button
-          onClick={() => navigate('/price-list')}
+          onClick={goBackToList}
           className="flex items-center gap-2 text-[#434655] hover:text-[#004AC6] transition-colors group cursor-pointer"
         >
           <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
@@ -223,14 +227,13 @@ const AddPriceListProduct = () => {
             <div className="grid grid-cols-2 gap-x-8 gap-y-6">
               {/* Product Name — full width */}
               <div className="col-span-2">
-                <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addpriceli-product-name" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
                   Product Name <span className="text-[#BA1A1A]">*</span>
                 </label>
-                <input
+                <input id="addpriceli-product-name"
                   type="text"
                   name="productName"
                   ref={productNameRef}
-                  tabIndex={1}
                   value={formData.productName}
                   onChange={handleChange}
                   placeholder="e.g. Sri Yantra"
@@ -243,11 +246,11 @@ const AddPriceListProduct = () => {
 
               {/* Product Code */}
               <div className="col-span-1">
-                <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addpriceli-product-code" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
                   Product Code
                 </label>
                 <div className="relative">
-                  <input
+                  <input id="addpriceli-product-code"
                     type="text"
                     name="code"
                     value={formData.code}
@@ -263,14 +266,13 @@ const AddPriceListProduct = () => {
 
               {/* Size / Weight */}
               <div className="col-span-1">
-                <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addpriceli-size-weight" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
                   Size / Weight
                 </label>
-                <input
+                <input id="addpriceli-size-weight"
                   type="text"
                   name="size"
                   ref={sizeRef}
-                  tabIndex={2}
                   value={formData.size}
                   onChange={handleChange}
                   placeholder="e.g. 1 No., 500g"
@@ -284,7 +286,6 @@ const AddPriceListProduct = () => {
                   name="packingType"
                   label="Packing Type"
                   ref={packingTypeRef}
-                  tabIndex={3}
                   value={formData.packingType}
                   onChange={handleChange}
                   options={ALLOWED_PACKING_TYPES}
@@ -294,9 +295,9 @@ const AddPriceListProduct = () => {
               {/* Last Updated — read only, visible only in edit mode */}
               {editing && (
                 <div className="col-span-1">
-                  <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
+                  <span className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
                     Last Price Update
-                  </label>
+                  </span>
                   <div className="w-full bg-[#F2F4F6] rounded-lg py-2.5 px-3 text-sm text-[#64748B] select-none">
                     {formatTimestamp(updatedAt)}
                   </div>
@@ -306,23 +307,22 @@ const AddPriceListProduct = () => {
 
             {/* ─── Financials & Margin ─── */}
             <div className="pt-8 border-t border-[#ECEEF0]">
-              <h3 className="text-[10px] font-black text-[#434655] uppercase tracking-[0.2em] mb-6">Financials & Margin</h3>
+              <h3 className="text-[10px] font-semibold text-[#434655] uppercase tracking-[0.2em] mb-6">Financials & Margin</h3>
               <div className="grid grid-cols-3 gap-6 items-start">
                 {/* Cost Price */}
                 <div className="col-span-1">
-                  <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
-                    Cost Price (₹) <span className="text-[#BA1A1A]">*</span>
+                  <label htmlFor="addpriceli-cost-price-optional" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
+                    Cost Price (₹) <span className="text-[10px] font-semibold normal-case text-[#64748B] ml-1">optional</span>
                   </label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-[#434655]">₹</span>
-                    <input
-                      type="number"
+                    <RateInput id="addpriceli-cost-price-optional"
                       name="costPrice"
                       ref={costPriceRef}
-                      tabIndex={4}
                       value={formData.costPrice}
                       onChange={handleChange}
-                      placeholder="0.00"
+                      onBlur={() => { if (formData.costPrice === '') setFormData((prev) => ({ ...prev, costPrice: '0' })); }}
+                      placeholder="0"
                       className={`w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 pl-8 pr-4 focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all text-sm outline-none ${errors.costPrice ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
                     />
                   </div>
@@ -335,19 +335,17 @@ const AddPriceListProduct = () => {
 
                 {/* Selling Price */}
                 <div className="col-span-1">
-                  <label className="block text-[10px] font-bold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
+                  <label htmlFor="addpriceli-selling-price" className="block text-[10px] font-semibold text-[#434655] uppercase tracking-wider mb-1.5 ml-1">
                     Selling Price (₹) <span className="text-[#BA1A1A]">*</span>
                   </label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-[#004AC6]">₹</span>
-                    <input
-                      type="number"
+                    <RateInput id="addpriceli-selling-price"
                       name="sellingPrice"
                       ref={sellingPriceRef}
-                      tabIndex={5}
                       value={formData.sellingPrice}
                       onChange={handleChange}
-                      placeholder="0.00"
+                      placeholder="0"
                       className={`w-full bg-[#F2F4F6] border-none rounded-lg py-2.5 pl-8 pr-4 focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all text-sm font-semibold outline-none ${errors.sellingPrice ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
                     />
                   </div>
@@ -361,15 +359,15 @@ const AddPriceListProduct = () => {
                 {/* Profit Margin Card */}
                 <div className="col-span-1">
                   <div className={`p-3 rounded-lg flex flex-col ${profitMargin.profit > 0 ? 'bg-emerald-50 border border-emerald-100' : profitMargin.profit < 0 ? 'bg-red-50 border border-red-100' : 'bg-[#F2F4F6] border border-[#ECEEF0]'}`}>
-                    <span className={`text-[10px] font-bold uppercase tracking-widest mb-1 ${profitMargin.profit > 0 ? 'text-emerald-700' : profitMargin.profit < 0 ? 'text-red-700' : 'text-[#434655]'}`}>
+                    <span className={`text-[10px] font-semibold uppercase tracking-widest mb-1 ${profitMargin.profit > 0 ? 'text-emerald-700' : profitMargin.profit < 0 ? 'text-red-700' : 'text-[#434655]'}`}>
                       Profit Margin
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className={`text-xl font-black ${profitMargin.profit > 0 ? 'text-emerald-600' : profitMargin.profit < 0 ? 'text-red-600' : 'text-[#191C1E]'}`}>
+                      <span className={`text-xl font-bold ${profitMargin.profit > 0 ? 'text-emerald-600' : profitMargin.profit < 0 ? 'text-red-600' : 'text-[#191C1E]'}`}>
                         {formatCurrency(profitMargin.profit)}
                       </span>
                       <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${profitMargin.profit > 0 ? 'bg-emerald-100 text-emerald-600' : profitMargin.profit < 0 ? 'bg-red-100 text-red-600' : 'bg-[#E6E8EA] text-[#434655]'}`}>
-                        {profitMargin.percent === Infinity ? '∞' : profitMargin.percent}%
+                        {profitMargin.percent}%
                       </span>
                     </div>
                   </div>
@@ -381,7 +379,7 @@ const AddPriceListProduct = () => {
             <div className="pt-10 flex items-center justify-between gap-4">
               <button
                 type="button"
-                onClick={() => navigate('/price-list')}
+                onClick={goBackToList}
                 className="px-8 py-2.5 text-sm font-bold text-[#434655] bg-[#E6E8EA] hover:bg-[#E0E3E5] transition-colors rounded-xl cursor-pointer"
               >
                 Cancel
@@ -401,7 +399,6 @@ const AddPriceListProduct = () => {
                 <button
                   type="submit"
                   ref={saveBtnRef}
-                  tabIndex={6}
                   disabled={submitting}
                   className="px-10 py-2.5 text-white text-sm font-bold rounded-xl shadow-lg shadow-[#004AC6]/20 hover:opacity-90 active:scale-95 transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
                   style={{ background: 'linear-gradient(135deg, #004AC6 0%, #2563EB 100%)' }}

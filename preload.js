@@ -17,6 +17,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const ALLOWED_CHANNELS = new Set([
   // Products
   'products:getAll',
+  'products:locate',
   'products:get',
   'products:create',
   'products:update',
@@ -50,7 +51,6 @@ const ALLOWED_CHANNELS = new Set([
   'invoices:updatePayment',
   'invoices:deletePayment',
   'invoices:getUnpaidByCustomer',
-  'invoices:refreshOverdueStatuses',
 
   // Transactions (customer ledger)
   'transactions:getByCustomer',
@@ -116,6 +116,8 @@ const ALLOWED_CHANNELS = new Set([
   // Printing
   'print:listPrinters',
   'print:pdf',
+  'print:savePdf',
+  'print:showInFolder',
 ]);
 
 const exposed = {};
@@ -139,7 +141,6 @@ exposed.invoiceAddPayment      = (data)        => ipcRenderer.invoke('invoices:a
 exposed.invoiceUpdatePayment   = (data)        => ipcRenderer.invoke('invoices:updatePayment', data);
 exposed.invoiceDeletePayment   = (data)        => ipcRenderer.invoke('invoices:deletePayment', data);
 exposed.invoiceGetUnpaid       = (customer_id) => ipcRenderer.invoke('invoices:getUnpaidByCustomer', customer_id);
-exposed.invoiceRefreshOverdue  = ()            => ipcRenderer.invoke('invoices:refreshOverdueStatuses');
 
 // Auth
 exposed.login = (credentials) => ipcRenderer.invoke('auth:login', credentials);

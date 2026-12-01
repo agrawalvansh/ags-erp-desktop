@@ -1,13 +1,16 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Search, Edit, Trash2, Filter, Plus, Phone, MapPin, Building, Save, X, ArrowLeft, Bell, Clock, Download, Printer } from 'lucide-react';
+import { Search, Edit, Trash2, Filter, Plus, Phone, MapPin, Building, Save, X, ArrowLeft, Bell, Clock, Download } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import PrinterSelectionModal from '../../components/PrinterSelectionModal';
+import usePdfActions from '../../hooks/usePdfActions';
 import PageLoader from '../../components/PageLoader';
 import AccountNotFound from '../../components/AccountNotFound';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { generateLedgerPDF as buildLedgerPDF, SUPPLIER_LABELS } from './generateLedgerPDF';
 import { naturalCompare } from '../../utils/productUtils';
-import { getLocalDateString } from '../../utils/dateUtils';
+import { getLocalDateString, formatDMY } from '../../utils/dateUtils';
+import DateInput from '../../components/DateInput';
+import RemarkCell from '../../components/RemarkCell';
 
 // Utility to parse various date formats to a Date object
 export const parseDate = (dateStr) => {
@@ -20,42 +23,40 @@ export const parseDate = (dateStr) => {
   return new Date(yyyy, mm - 1, dd);
 };
 
-const AccountRow = React.memo(({ row, type, editingRow, editDraft, setEditDraft, handleSaveEdit, setEditingRow, handleEditClick, setDeleteTarget, handleInvoiceNavigate, formatCurrency, formatDate }) => {
+const AccountRow = React.memo(({ row, type, editingRow, editDraft, setEditDraft, handleSaveEdit, setEditingRow, handleEditClick, setDeleteTarget, formatCurrency, formatDate }) => {
   const isEditing = editingRow === row.id;
   
   if (type === 'maal') {
     return (
       <tr className="hover:bg-[#F2F4F6]/30 transition-colors">
-        <td className="px-4 py-3 text-sm text-[#434655]">
+        <td className="px-3 py-3 text-sm text-[#434655]">
           {isEditing ? (
-            <input type="date" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalDate || ''} onChange={(e) => setEditDraft({ ...editDraft, maalDate: e.target.value })} />
+            <DateInput aria-label="Date" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalDate || ''} onChange={(e) => setEditDraft({ ...editDraft, maalDate: e.target.value })} />
           ) : formatDate(row.maalDate)}
         </td>
-        <td className="px-4 py-3 text-sm font-bold text-[#004AC6]">
+        <td className="px-3 py-3 text-sm font-bold text-[#004AC6]">
           {isEditing ? (
-            <input type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalInvoiceNumber || ''} onChange={(e) => setEditDraft({ ...editDraft, maalInvoiceNumber: e.target.value })} />
+            <input aria-label="Invoice number" type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalInvoiceNumber || ''} onChange={(e) => setEditDraft({ ...editDraft, maalInvoiceNumber: e.target.value })} />
           ) : row.maalInvoiceNumber}
-        </td>
-        <td className="px-4 py-3 text-sm text-right font-semibold text-[#191C1E]">
+{isEditing ? (
+            <input aria-label="Remark" type="text" className="mt-1 w-full px-2 py-1 font-normal text-[#191C1E] border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalRemark || ''} onChange={(e) => setEditDraft({ ...editDraft, maalRemark: e.target.value })} />
+          ) : <RemarkCell text={row.maalRemark} />}
+</td>
+        <td className="px-3 py-3 text-sm text-right font-semibold text-[#191C1E]">
           {isEditing ? (
-            <input type="number" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm text-right focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalAmount || ''} onChange={(e) => setEditDraft({ ...editDraft, maalAmount: e.target.value })} />
+            <input aria-label="Amount" type="number" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm text-right focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalAmount || ''} onChange={(e) => setEditDraft({ ...editDraft, maalAmount: e.target.value })} />
           ) : formatCurrency(row.maalAmount)}
         </td>
-        <td className="px-4 py-3 text-sm text-[#434655]">
-          {isEditing ? (
-            <input type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.maalRemark || ''} onChange={(e) => setEditDraft({ ...editDraft, maalRemark: e.target.value })} />
-          ) : row.maalRemark}
-        </td>
-        <td className="px-4 py-3 text-center">
+        <td className="px-3 py-3 text-center">
           {isEditing ? (
             <div className="flex justify-center gap-1">
-              <button className="p-1.5 text-green-600 hover:bg-green-50 rounded-full transition cursor-pointer" onClick={() => handleSaveEdit(row.id)}><Save size={16} /></button>
-              <button className="p-1.5 text-[#434655] hover:bg-gray-100 rounded-full transition cursor-pointer" onClick={() => setEditingRow(null)}><X size={16} /></button>
+              <button aria-label="Save changes" className="p-1 text-green-600 hover:bg-green-50 rounded-full transition cursor-pointer" onClick={() => handleSaveEdit(row.id)}><Save size={16} /></button>
+              <button aria-label="Cancel editing" className="p-1 text-[#434655] hover:bg-gray-100 rounded-full transition cursor-pointer" onClick={() => setEditingRow(null)}><X size={16} /></button>
             </div>
           ) : (
             <div className="flex items-center justify-center gap-1">
-              <button className="p-1.5 rounded-full hover:bg-white text-[#434655] hover:text-[#004AC6] transition-all hover:shadow-sm cursor-pointer" onClick={() => handleEditClick(row)}><Edit size={16} /></button>
-              <button className="p-1.5 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all hover:shadow-sm cursor-pointer" onClick={() => setDeleteTarget(row)}><Trash2 size={16} /></button>
+              <button aria-label="Edit entry" className="p-1 rounded-full hover:bg-white text-[#434655] hover:text-[#004AC6] transition-all hover:shadow-sm cursor-pointer" onClick={() => handleEditClick(row)}><Edit size={16} /></button>
+              <button aria-label="Delete entry" className="p-1 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all hover:shadow-sm cursor-pointer" onClick={() => setDeleteTarget(row)}><Trash2 size={16} /></button>
             </div>
           )}
         </td>
@@ -65,38 +66,36 @@ const AccountRow = React.memo(({ row, type, editingRow, editDraft, setEditDraft,
 
   return (
     <tr className="hover:bg-[#F2F4F6]/30 transition-colors">
-      <td className="px-4 py-3 text-sm text-[#434655]">
+      <td className="px-3 py-3 text-sm text-[#434655]">
         {isEditing ? (
-          <input type="date" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaDate || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaDate: e.target.value })} />
+          <DateInput aria-label="Payment date" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaDate || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaDate: e.target.value })} />
         ) : formatDate(row.jamaDate)}
       </td>
-      <td className="px-4 py-3">
+      <td className="px-3 py-3">
         {isEditing ? (
-          <input type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaTxnType || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaTxnType: e.target.value })} />
+          <input aria-label="Payment type" type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaTxnType || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaTxnType: e.target.value })} />
         ) : (
           <span className="inline-block text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100/50 text-emerald-700">{row.jamaTxnType}</span>
         )}
-      </td>
-      <td className="px-4 py-3 text-sm text-right font-semibold text-[#191C1E]">
+{isEditing ? (
+          <input aria-label="Remark" type="text" className="mt-1 w-full px-2 py-1 font-normal text-[#191C1E] border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaRemark || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaRemark: e.target.value })} />
+        ) : <RemarkCell text={row.jamaRemark} />}
+</td>
+      <td className="px-3 py-3 text-sm text-right font-semibold text-[#191C1E]">
         {isEditing ? (
-          <input type="number" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm text-right focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaAmount || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaAmount: e.target.value })} />
+          <input aria-label="Payment amount" type="number" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm text-right focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaAmount || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaAmount: e.target.value })} />
         ) : formatCurrency(row.jamaAmount)}
       </td>
-      <td className="px-4 py-3 text-sm text-[#434655]">
-        {isEditing ? (
-          <input type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaRemark || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaRemark: e.target.value })} />
-        ) : row.jamaRemark}
-      </td>
-      <td className="px-4 py-3 text-center">
+      <td className="px-3 py-3 text-center">
         {isEditing ? (
           <div className="flex justify-center gap-1">
-            <button className="p-1.5 text-green-600 hover:bg-green-50 rounded-full transition cursor-pointer" onClick={() => handleSaveEdit(row.id)}><Save size={16} /></button>
-            <button className="p-1.5 text-[#434655] hover:bg-gray-100 rounded-full transition cursor-pointer" onClick={() => setEditingRow(null)}><X size={16} /></button>
+            <button aria-label="Save changes" className="p-1 text-green-600 hover:bg-green-50 rounded-full transition cursor-pointer" onClick={() => handleSaveEdit(row.id)}><Save size={16} /></button>
+            <button aria-label="Cancel editing" className="p-1 text-[#434655] hover:bg-gray-100 rounded-full transition cursor-pointer" onClick={() => setEditingRow(null)}><X size={16} /></button>
           </div>
         ) : (
           <div className="flex items-center justify-center gap-1">
-            <button className="p-1.5 rounded-full hover:bg-white text-[#434655] hover:text-[#004AC6] transition-all hover:shadow-sm cursor-pointer" onClick={() => handleEditClick(row)}><Edit size={16} /></button>
-            <button className="p-1.5 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all hover:shadow-sm cursor-pointer" onClick={() => setDeleteTarget(row)}><Trash2 size={16} /></button>
+            <button aria-label="Edit entry" className="p-1 rounded-full hover:bg-white text-[#434655] hover:text-[#004AC6] transition-all hover:shadow-sm cursor-pointer" onClick={() => handleEditClick(row)}><Edit size={16} /></button>
+            <button aria-label="Delete entry" className="p-1 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all hover:shadow-sm cursor-pointer" onClick={() => setDeleteTarget(row)}><Trash2 size={16} /></button>
           </div>
         )}
       </td>
@@ -135,12 +134,8 @@ const SupplierAccountDetail = () => {
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
-  // Printer modal state
-  const [showPrinterModal, setShowPrinterModal] = useState(false);
-  const [printerList, setPrinterList] = useState([]);
-  const [selectedPrinter, setSelectedPrinter] = useState('');
-  const [pendingPDFData, setPendingPDFData] = useState(null);
-  const [isPrinting, setIsPrinting] = useState(false);
+  // Print / Save-as-PDF: one shared behaviour and set of messages for every printable page
+  const pdf = usePdfActions();
 
   // Focus the delete modal when it opens
   useEffect(() => {
@@ -213,7 +208,7 @@ const SupplierAccountDetail = () => {
         reminder_days: reminderDays,
       });
       toast.success(enabled ? 'Reminder enabled' : 'Reminder disabled');
-    } catch (err) {
+    } catch {
       setReminderEnabled(prev);
       toast.error('Failed to update reminder');
     }
@@ -235,7 +230,7 @@ const SupplierAccountDetail = () => {
         reminder_days: reminderDays,
       });
       lastSavedReminderDaysRef.current = reminderDays;
-    } catch (err) {
+    } catch {
       setReminderDays(lastSavedReminderDaysRef.current);
       toast.error('Failed to update reminder days');
     }
@@ -287,12 +282,12 @@ const SupplierAccountDetail = () => {
     let filtered = [...accountData];
 
     if (fromDate) {
-      const fromDateObj = new Date(fromDate);
+      const fromDateObj = parseDate(fromDate);   // local midnight, like the rows' own dates (new Date('YYYY-MM-DD') is UTC and dropped the first day)
       filtered = filtered.filter(item => item.sortDate >= fromDateObj);
     }
 
     if (toDate) {
-      const toDateObj = new Date(toDate);
+      const toDateObj = parseDate(toDate);
       toDateObj.setHours(23, 59, 59);
       filtered = filtered.filter(item => item.sortDate <= toDateObj);
     }
@@ -368,10 +363,11 @@ const SupplierAccountDetail = () => {
             deletePayment: deleteAlsoPayment,
           });
         } else {
-          result = await window.api.invoke('suppliersMaal:delete', row.maalDbId || row.maalInvoiceNumber);
+          // CHG-026b: always the row id + this supplier (a bill number is not unique and never identifies an entry)
+          result = await window.api.invoke('suppliersMaal:delete', { id: row.maalDbId, supplier_id: slug, invoice_number: row.maalInvoiceNumber });
         }
       } else {
-        result = await window.api.invoke('supplierTransactions:delete', row.transactionId);
+        result = await window.api.invoke('supplierTransactions:delete', { id: row.transactionId, supplier_id: slug, txn_type: row.jamaTxnType });
       }
       if (!result || result.success === false || result.error) {
         toast.error(result?.error || 'Failed to delete entry.');
@@ -411,10 +407,9 @@ const SupplierAccountDetail = () => {
       // 2. Bulk delete remaining non-order ledger entries
       const nonOrderMaalData = maalData.filter(r => !r.isLinkedToOrder);
       const maalIds = nonOrderMaalData.map(r => r.maalDbId).filter(Boolean);
-      const maalInvoiceNos = nonOrderMaalData.filter(r => !r.maalDbId && r.maalInvoiceNumber).map(r => r.maalInvoiceNumber);
       const jamaIds = jamaData.map(r => r.transactionId).filter(Boolean);
       
-      const result = await window.api.invoke('suppliers:bulkDeleteEntries', { maalIds, maalInvoiceNos, jamaIds });
+      const result = await window.api.invoke('suppliers:bulkDeleteEntries', { supplier_id: slug, maalIds, jamaIds });
       if (!result || result.success === false) {
         toast.error(result?.error || 'Bulk delete failed.');
         setShowBulkDeleteModal(false);
@@ -436,23 +431,11 @@ const SupplierAccountDetail = () => {
     }
   };
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return '';
-    if (dateStr.includes('-')) {
-      const [yyyy, mm, dd] = dateStr.split('-');
-      return `${dd}-${mm}-${yyyy}`;
-    }
-    if (dateStr.includes('/')) {
-      const [dd, mm, yyyy] = dateStr.split('/');
-      return `${dd}-${mm}-${yyyy}`;
-    }
-    return dateStr;
-  };
+  const formatDate = formatDMY; // 23/11/2026 everywhere
 
   const handleEditClick = (row) => {
     if (row.type === 'maal') {
-      const entryId = row.maalDbId || row.maalInvoiceNumber;
-      navigate(`/accounts/suppliers/${slug}/edit/maal/${entryId}`);
+      navigate(`/accounts/suppliers/${slug}/edit/maal/${row.maalDbId}`);
     } else {
       if (row.isLinkedToOrder) {
         toast.error('This payment is linked to an order and cannot be edited directly.');
@@ -468,164 +451,23 @@ const SupplierAccountDetail = () => {
     return n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   };
 
-  // ─── Generate Ledger PDF (B&W, A4 Landscape) ───
-  const generateLedgerPDF = () => {
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const margin = 10;
-    const halfWidth = (pageWidth - margin * 3) / 2;
-    const black = [0, 0, 0];
-    const darkGray = [60, 60, 60];
-    const borderGray = [180, 180, 180];
-    const white = [255, 255, 255];
-
-    doc.setFontSize(16);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...black);
-    doc.text('Supplier Ledger', margin, 15);
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...darkGray);
-    doc.text(`Supplier: ${supplier.name || '—'}`, margin, 22);
-    doc.text(`ID: ${slug}`, margin, 27);
-    if (supplier.mobile) doc.text(`Mobile: ${supplier.mobile}`, margin + 90, 22);
-    if (supplier.address) doc.text(`Address: ${supplier.address.substring(0, 70)}`, margin + 90, 27);
-
-    const dateRange = [fromDate, toDate].filter(Boolean).join(' to ');
-    if (dateRange) {
-      doc.setTextColor(...darkGray);
-      doc.text(`Period: ${dateRange}`, margin, 32);
-    }
-    const startY = dateRange ? 38 : 33;
-
-    const tableStyle = {
-      styles: { fontSize: 8, cellPadding: 2, overflow: 'linebreak', halign: 'center', valign: 'middle', textColor: black, lineColor: borderGray, lineWidth: 0.2, fillColor: white, font: 'helvetica' },
-      headStyles: { fillColor: white, textColor: black, fontSize: 8, fontStyle: 'bold', cellPadding: 2.5, halign: 'center', valign: 'middle', lineColor: borderGray, lineWidth: 0.2, font: 'helvetica' },
-      footStyles: { fillColor: white, textColor: black, fontStyle: 'bold', halign: 'center', valign: 'middle', lineColor: borderGray, lineWidth: 0.2, font: 'helvetica' },
-      alternateRowStyles: { fillColor: white },
-      theme: 'grid',
-    };
-
-    // ─── Purchases Table (Left) ───
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...black);
-    doc.text('Purchases', margin, startY);
-
-    autoTable(doc, {
-      ...tableStyle,
-      startY: startY + 3,
-      margin: { left: margin, right: pageWidth - margin - halfWidth },
-      tableWidth: halfWidth,
-      head: [['Date', 'Invoice', 'Amount']],
-      body: maalData.map(r => [
-        formatDate(r.maalDate),
-        r.maalInvoiceNumber || '',
-        formatIndian(r.maalAmount),
-      ]),
-      foot: [['', 'Total', formatIndian(maalTotal)]],
-      columnStyles: {},
-    });
-
-    // ─── Payments Table (Right) ───
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...black);
-    doc.text('Payments', margin + halfWidth + margin, startY);
-
-    autoTable(doc, {
-      ...tableStyle,
-      startY: startY + 3,
-      margin: { left: margin + halfWidth + margin, right: margin },
-      tableWidth: halfWidth,
-      head: [['Date', 'Type', 'Amount']],
-      body: jamaData.map(r => [
-        formatDate(r.jamaDate),
-        r.jamaTxnType || '',
-        formatIndian(r.jamaAmount),
-      ]),
-      foot: [['', 'Total', formatIndian(jamaTotal)]],
-      columnStyles: {},
-    });
-
-    const balanceY = pageHeight - 15;
-    doc.setDrawColor(...borderGray);
-    doc.line(margin, balanceY - 5, pageWidth - margin, balanceY - 5);
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...black);
-    const balanceLabel = grandTotal > 0 ? 'Balance Payable' : 'Balance Clear';
-    doc.text(`${balanceLabel}: ${formatIndian(Math.abs(grandTotal))}`, margin, balanceY);
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...darkGray);
-    doc.text(`Generated on ${new Date().toLocaleDateString('en-IN')}`, pageWidth - margin, balanceY, { align: 'right' });
-
-    const pdfBase64 = doc.output('datauristring').split(',')[1];
-    const safeName = (supplier.name || slug || '').replace(/[^a-zA-Z0-9 ]/g, '').trim();
-    const fileName = `Ledger_${safeName}_${getLocalDateString()}`;
-    return { pdfBase64, fileName };
-  };
+  // ─── Generate Ledger PDF (B&W, A4 Landscape) — layout lives in generateLedgerPDF.js (shared with the customer ledger) ───
+  // Supplier wording and the supplier's own number format are passed in; the layout is identical to the customer ledger.
+  const generateLedgerPDF = (paper) => buildLedgerPDF({
+    buyer: supplier, slug, fromDate, toDate, maalData, jamaData, maalTotal, jamaTotal, grandTotal, formatDate,
+    fileDate: getLocalDateString(), labels: SUPPLIER_LABELS, formatAmount: formatIndian, paper,
+  });
 
   const handleDownloadLedger = () => {
     try {
-      const result = generateLedgerPDF();
-      setPendingPDFData(result);
-      window.api.invoke('print:listPrinters').then(res => {
-        setPrinterList(res.success ? res.printers.filter(p => p && p.trim()) : []);
-        setSelectedPrinter('');
-        setShowPrinterModal(true);
-      }).catch(() => {
-        setPrinterList([]);
-        setSelectedPrinter('');
-        setShowPrinterModal(true);
-      });
+      pdf.openPdf(generateLedgerPDF);
     } catch (err) {
       console.error('PDF generation error:', err);
       toast.error('Failed to generate ledger PDF');
     }
   };
 
-  const handleConfirmPrint = async () => {
-    if (!pendingPDFData) return;
-    setIsPrinting(true);
-    try {
-      const res = await window.api.invoke('print:pdf', {
-        pdfBase64: pendingPDFData.pdfBase64,
-        printerName: selectedPrinter || undefined,
-        fileName: pendingPDFData.fileName,
-      });
-      if (res.success) toast.success('Print job sent successfully');
-      else toast.error(res.error || 'Failed to print');
-    } catch (err) {
-      toast.error('Print failed: ' + (err.message || 'Unknown error'));
-    } finally {
-      setIsPrinting(false);
-      setShowPrinterModal(false);
-      setPendingPDFData(null);
-    }
-  };
-
-  const handleDownloadPDF = () => {
-    if (!pendingPDFData) return;
-    const byteChars = atob(pendingPDFData.pdfBase64);
-    const byteNumbers = new Array(byteChars.length);
-    for (let i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
-    const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${pendingPDFData.fileName}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
-    toast.success('PDF downloaded');
-    setShowPrinterModal(false);
-    setPendingPDFData(null);
-  };
-
-  const handleSaveEdit = async (rowId) => {
+  const handleSaveEdit = async () => {
     try {
       if (!editDraft.type) return setEditingRow(null);
 
@@ -634,6 +476,7 @@ const SupplierAccountDetail = () => {
         const numericId = editDraft.maalDbId;
         result = await window.api.invoke('suppliersMaal:update', {
           id: numericId,
+          supplier_id: slug,
           invoice_number: editDraft.maalInvoiceNumber,
           date: editDraft.maalDate,
           amount: editDraft.maalAmount,
@@ -648,6 +491,7 @@ const SupplierAccountDetail = () => {
         if (txnId) {
           result = await window.api.invoke('supplierTransactions:update', {
             id: txnId,
+            supplier_id: slug,
             date: editDraft.jamaDate,
             txn_type: editDraft.jamaTxnType,
             amount: editDraft.jamaAmount,
@@ -692,67 +536,16 @@ const SupplierAccountDetail = () => {
 
   return (
     <div className="min-h-screen bg-[#F7F9FB]">
-      {/* ─── Printer Selection Modal (Invoice-style) ─── */}
-      {showPrinterModal && (
-        <div className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
-          <div className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4 w-full">
-            <div className="flex items-center justify-center mb-4">
-              <div className="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center">
-                <Printer className="text-[#2563EB]" size={24} />
-              </div>
-            </div>
-            <h2 className="text-xl font-bold text-[#0F172A] text-center mb-2">
-              Print Ledger
-            </h2>
-            <p className="text-[#64748B] text-center mb-4 text-sm">
-              {pendingPDFData?.fileName || 'Supplier Ledger'}
-            </p>
-            <div className="mb-6">
-              <label className="block text-xs font-bold text-[#434655] uppercase mb-2">Select Printer</label>
-              <select
-                value={selectedPrinter}
-                onChange={(e) => setSelectedPrinter(e.target.value)}
-                className="w-full py-3 px-4 bg-[#F2F4F6] border border-[#E2E8F0] rounded-lg text-sm font-medium appearance-none cursor-pointer focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
-              >
-                <option value="">Default Printer</option>
-                {printerList.map((printer, idx) => (
-                  <option key={idx} value={printer}>{printer}</option>
-                ))}
-              </select>
-              {printerList.length === 0 && (
-                <p className="text-xs text-[#64748B] mt-1">Using system default printer</p>
-              )}
-            </div>
-            <div className="flex gap-3">
-              <button
-                onClick={handleConfirmPrint}
-                disabled={isPrinting}
-                className={`flex-1 px-4 py-2.5 rounded-lg bg-[#2563EB] text-white font-medium hover:bg-[#1D4ED8] transition-colors cursor-pointer flex items-center justify-center gap-2 ${isPrinting ? 'opacity-50' : ''}`}
-              >
-                <Printer size={16} />
-                {isPrinting ? 'Printing...' : 'Print'}
-              </button>
-              <button
-                onClick={handleDownloadPDF}
-                className="flex-1 px-4 py-2.5 rounded-lg border border-[#E2E8F0] text-[#434655] font-medium hover:bg-[#F1F5F9] transition-colors cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Download size={16} />
-                Download PDF
-              </button>
-            </div>
-            <button
-              onClick={() => { setShowPrinterModal(false); setPendingPDFData(null); }}
-              className="w-full mt-3 py-2 text-sm text-[#64748B] hover:text-[#0F172A] transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Print / Save-as-PDF dialog (shared) */}
+      <PrinterSelectionModal
+        {...pdf.modalProps}
+        title="Print Ledger"
+        subtitle={pdf.pending?.fileName || 'Supplier Ledger'}
+      />
       {/* ─── Stitch TopAppBar ─── */}
       <header className="w-full h-16 sticky top-0 z-40 bg-[#F7F9FB] flex items-center justify-between px-8 border-b border-[#C3C6D7]/10">
         <div className="flex items-center gap-4">
-          <button
+          <button aria-label="Back to suppliers"
             onClick={() => navigate('/accounts/suppliers', { state: { returnedFromAccount: slug } })}
             className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-[#F2F4F6] transition-colors cursor-pointer"
           >
@@ -789,24 +582,24 @@ const SupplierAccountDetail = () => {
         {/* ─── Summary Ribbon ─── */}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="bg-white p-6 rounded-xl border border-[#C3C6D7]/10 shadow-sm flex flex-col justify-between">
-            <span className="text-[11px] font-bold text-[#434655] uppercase tracking-wider mb-2">Balance Owed</span>
+            <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider mb-2">Balance Owed</span>
             <div className="flex items-end justify-between">
-              <h3 className="text-3xl font-black text-[#004AC6] tracking-tight">{formatBalanceCurrency(grandTotal)}</h3>
+              <h3 className="text-3xl font-bold text-[#004AC6] tracking-tight">{formatBalanceCurrency(grandTotal)}</h3>
               {grandTotal > 0 && (
-                <span className="bg-red-100/50 text-red-600 text-[10px] font-bold px-2 py-1 rounded uppercase">Due</span>
+                <span className="bg-red-100/50 text-red-600 text-[10px] font-semibold px-2 py-1 rounded uppercase">Due</span>
               )}
               {grandTotal <= 0 && (
-                <span className="bg-green-100/50 text-green-600 text-[10px] font-bold px-2 py-1 rounded uppercase">Clear</span>
+                <span className="bg-green-100/50 text-green-600 text-[10px] font-semibold px-2 py-1 rounded uppercase">Clear</span>
               )}
             </div>
           </div>
           <div className="bg-white p-6 rounded-xl border border-[#C3C6D7]/10 shadow-sm">
-            <span className="text-[11px] font-bold text-[#434655] uppercase tracking-wider mb-2">Total Purchases</span>
-            <h3 className="text-3xl font-black text-[#191C1E] tracking-tight">{formatBalanceCurrency(maalTotal)}</h3>
+            <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider mb-2">Total Purchases</span>
+            <h3 className="text-3xl font-bold text-[#191C1E] tracking-tight">{formatBalanceCurrency(maalTotal)}</h3>
           </div>
           <div className="bg-white p-6 rounded-xl border border-[#C3C6D7]/10 shadow-sm">
-            <span className="text-[11px] font-bold text-[#434655] uppercase tracking-wider mb-2">Total Payments</span>
-            <h3 className="text-3xl font-black text-[#191C1E] tracking-tight">{formatBalanceCurrency(jamaTotal)}</h3>
+            <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider mb-2">Total Payments</span>
+            <h3 className="text-3xl font-bold text-[#191C1E] tracking-tight">{formatBalanceCurrency(jamaTotal)}</h3>
           </div>
         </section>
 
@@ -819,29 +612,29 @@ const SupplierAccountDetail = () => {
             </div>
             <div className="p-8 grid grid-cols-1 md:grid-cols-2 gap-y-6 gap-x-12">
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">Supplier ID</label>
+                <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Supplier ID</span>
                 <p className="text-sm font-semibold text-[#191C1E]">{slug}</p>
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">Contact Name</label>
+                <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Contact Name</span>
                 <p className="text-sm font-semibold text-[#191C1E]">{supplier.name || '—'}</p>
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">Mobile Number</label>
+                <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Mobile Number</span>
                 <div className="flex items-center gap-2">
                   <Phone size={14} className="text-[#004AC6]" />
                   <p className="text-sm font-semibold text-[#191C1E]">{supplier.mobile || '—'}</p>
                 </div>
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">GST Number</label>
+                <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">GST Number</span>
                 <div className="flex items-center gap-2">
                   <Building size={14} className="text-[#004AC6]" />
                   <p className="text-sm font-semibold text-[#191C1E]">{supplier.gstNumber || '—'}</p>
                 </div>
               </div>
               <div className="md:col-span-2 space-y-1">
-                <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">Registered Address</label>
+                <span className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Registered Address</span>
                 <div className="flex items-start gap-2">
                   <MapPin size={14} className="text-[#004AC6] mt-0.5" />
                   <p className="text-sm font-medium text-[#191C1E] leading-relaxed">{supplier.address || '—'}</p>
@@ -853,10 +646,11 @@ const SupplierAccountDetail = () => {
                 <div className="flex items-center gap-6">
                   <div className="flex items-center gap-3">
                     <Bell size={18} className="text-[#004AC6]" />
-                    <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">Payment Reminder</label>
+                    <span id="reminder-switch-label" className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Payment Reminder</span>
                   </div>
                   <button
                     onClick={() => handleReminderToggle(!reminderEnabled)}
+                    role="switch" aria-checked={reminderEnabled} aria-labelledby="reminder-switch-label"
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${reminderEnabled ? 'bg-[#004AC6]' : 'bg-[#C3C6D7]'}`}
                   >
                     <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform ${reminderEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
@@ -867,8 +661,8 @@ const SupplierAccountDetail = () => {
                 {reminderEnabled && (
                   <div className="mt-4 flex items-center gap-3 pl-[27px]">
                     <Clock size={16} className="text-[#434655]" />
-                    <label className="text-xs font-semibold text-[#434655]">Remind after</label>
-                    <input
+                    <label htmlFor="supplierac-remind-after" className="text-xs font-semibold text-[#434655]">Remind after</label>
+                    <input id="supplierac-remind-after"
                       type="number"
                       min="1"
                       max="365"
@@ -888,7 +682,7 @@ const SupplierAccountDetail = () => {
           <div className="w-full lg:w-80 space-y-4">
             <div className="p-6 rounded-xl text-white shadow-lg flex flex-col justify-between min-h-[280px]" style={{ background: 'linear-gradient(135deg, #004AC6 0%, #2563EB 100%)' }}>
               <div>
-                <span className="text-[10px] font-bold opacity-80 uppercase tracking-widest">Quick Report</span>
+                <span className="text-[10px] font-semibold opacity-80 uppercase tracking-widest">Quick Report</span>
                 {isReminderTriggered ? (
                   <>
                     <h4 className="text-xl font-bold mt-1">Balance Clear</h4>
@@ -907,12 +701,12 @@ const SupplierAccountDetail = () => {
                 )}
               </div>
               <div className="mt-4">
-                <p className="text-3xl font-black">{maalData.length + jamaData.length}</p>
+                <p className="text-3xl font-bold">{maalData.length + jamaData.length}</p>
                 <p className="text-xs opacity-80">Total ledger entries</p>
               </div>
               <button
                 onClick={handleDownloadLedger}
-                className="mt-6 w-full py-2.5 bg-white/20 hover:bg-white/30 backdrop-blur-md rounded-lg text-xs font-bold transition-all uppercase tracking-widest cursor-pointer flex items-center justify-center gap-2"
+                className="mt-6 w-full py-2.5 bg-white/20 hover:bg-white/30 backdrop-blur-md rounded-lg text-xs font-semibold transition-all uppercase tracking-widest cursor-pointer flex items-center justify-center gap-2"
               ><Download size={14} />Download Ledger</button>
             </div>
           </div>
@@ -928,7 +722,7 @@ const SupplierAccountDetail = () => {
             <div className="flex gap-2">
               <div className="relative">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#434655]" />
-                <input
+                <input aria-label="Filter transactions"
                   type="text"
                   placeholder="Filter transactions..."
                   className="pl-9 pr-4 py-2 bg-[#F2F4F6] border-none rounded-lg text-xs w-64 focus:ring-2 focus:ring-[#004AC6]/20 transition-all outline-none"
@@ -936,12 +730,12 @@ const SupplierAccountDetail = () => {
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
                 {searchQuery && (
-                  <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#434655] hover:text-[#191C1E] cursor-pointer">
+                  <button aria-label="Clear search" onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#434655] hover:text-[#191C1E] cursor-pointer">
                     <X size={14} />
                   </button>
                 )}
               </div>
-              <button
+              <button aria-label="Filter entries by date" aria-expanded={isFiltering}
                 onClick={() => setIsFiltering(!isFiltering)}
                 className={`p-2 rounded-lg transition-colors cursor-pointer ${isFiltering ? 'bg-[#004AC6] text-white' : 'bg-[#F2F4F6] text-[#434655] hover:bg-[#E6E8EA]'}`}
               >
@@ -956,18 +750,16 @@ const SupplierAccountDetail = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   <div className="flex items-center gap-2">
-                    <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">From</label>
-                    <input
-                      type="date"
+                    <label htmlFor="supplierac-from" className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">From</label>
+                    <DateInput id="supplierac-from"
                       className="px-3 py-1.5 bg-[#F2F4F6] border-none rounded-lg text-xs focus:ring-2 focus:ring-[#004AC6]/20 outline-none"
                       value={fromDate}
                       onChange={(e) => setFromDate(e.target.value)}
                     />
                   </div>
                   <div className="flex items-center gap-2">
-                    <label className="text-[11px] font-bold text-[#434655] uppercase tracking-wider">To</label>
-                    <input
-                      type="date"
+                    <label htmlFor="supplierac-to" className="text-[11px] font-semibold text-[#434655] uppercase tracking-wider">To</label>
+                    <DateInput id="supplierac-to"
                       className="px-3 py-1.5 bg-[#F2F4F6] border-none rounded-lg text-xs focus:ring-2 focus:ring-[#004AC6]/20 outline-none"
                       value={toDate}
                       onChange={(e) => setToDate(e.target.value)}
@@ -978,7 +770,8 @@ const SupplierAccountDetail = () => {
                     className="px-3 py-1.5 text-xs font-semibold text-[#434655] bg-[#F2F4F6] rounded-lg hover:bg-[#E6E8EA] transition cursor-pointer"
                   >Clear</button>
                 </div>
-                {(maalData.length > 0 || jamaData.length > 0) && (
+                {/* "Delete Filtered" only exists while a filter is set — with no filter it would mean "delete the whole ledger" */}
+                {(fromDate || toDate || searchQuery.trim()) && (maalData.length > 0 || jamaData.length > 0) && (
                   <button
                     onClick={() => setShowBulkDeleteModal(true)}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors cursor-pointer text-xs font-bold border border-red-200"
@@ -994,22 +787,27 @@ const SupplierAccountDetail = () => {
         </div>
 
         {/* ─── Maal & Jama Tables — Stitch Split ─── */}
-        <div className="grid md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* ─── Maal Entries ─── */}
           <div className="bg-white rounded-xl overflow-hidden shadow-sm border border-[#C3C6D7]/5">
             <div className="px-6 py-4 flex items-center justify-between border-b border-[#F2F4F6]">
-              <h2 className="text-lg font-extrabold text-[#191C1E] tracking-tight">Maal Entries</h2>
+              <h2 className="text-lg font-bold text-[#191C1E] tracking-tight">Maal Entries</h2>
               <span className="text-xs font-bold text-[#004AC6] bg-[#DBE1FF]/50 px-3 py-1 rounded-full">{maalData.length} records</span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[400px] table-fixed text-left border-collapse">
+              <colgroup>
+                <col className="w-[100px]" />
+                <col />
+                <col className="w-[100px]" />
+                <col className="w-[76px]" />
+              </colgroup>
                 <thead className="bg-[#F2F4F6]/50">
                   <tr>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider">Date</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider">Invoice</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider text-right">Amount</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider">Remark</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider text-center">Actions</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Date</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Invoice</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider text-right">Amount</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F2F4F6]">
@@ -1030,14 +828,14 @@ const SupplierAccountDetail = () => {
                       formatDate={formatDate} 
                     />
                   )) : (
-                    <tr><td colSpan="5" className="px-4 py-8 text-center text-[#434655] text-sm">No maal entries found.</td></tr>
+                    <tr><td colSpan="4" className="px-3 py-8 text-center text-[#434655] text-sm">No maal entries found.</td></tr>
                   )}
                 </tbody>
                 <tfoot>
                   <tr className="bg-[#F2F4F6]/50">
-                    <td colSpan="2" className="px-4 py-3 text-right text-sm font-extrabold text-[#191C1E]">Total Maal</td>
-                    <td className="px-4 py-3 text-right text-sm font-extrabold text-[#191C1E]">{formatCurrency(maalTotal)}</td>
-                    <td colSpan="2"></td>
+                    <td colSpan="2" className="px-3 py-3 text-right text-sm font-bold text-[#191C1E]">Total Maal</td>
+                    <td className="px-3 py-3 text-right text-sm font-bold text-[#191C1E]">{formatCurrency(maalTotal)}</td>
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -1047,68 +845,71 @@ const SupplierAccountDetail = () => {
           {/* ─── Jama Entries ─── */}
           <div className="bg-white rounded-xl overflow-hidden shadow-sm border border-[#C3C6D7]/5">
             <div className="px-6 py-4 flex items-center justify-between border-b border-[#F2F4F6]">
-              <h2 className="text-lg font-extrabold text-[#191C1E] tracking-tight">Jama Entries</h2>
+              <h2 className="text-lg font-bold text-[#191C1E] tracking-tight">Jama Entries</h2>
               <span className="text-xs font-bold text-emerald-700 bg-emerald-100/50 px-3 py-1 rounded-full">{jamaData.length} records</span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[400px] table-fixed text-left border-collapse">
+              <colgroup>
+                <col className="w-[100px]" />
+                <col />
+                <col className="w-[100px]" />
+                <col className="w-[76px]" />
+              </colgroup>
                 <thead className="bg-[#F2F4F6]/50">
                   <tr>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider">Date</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider">Type</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider text-right">Amount</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider">Remark</th>
-                    <th className="py-3 px-4 text-[11px] font-bold text-[#434655] uppercase tracking-wider text-center">Actions</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Date</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider">Type</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider text-right">Amount</th>
+                    <th className="py-3 px-3 text-[11px] font-semibold text-[#434655] uppercase tracking-wider text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F2F4F6]">
                   {jamaData.length > 0 ? jamaData.map((row) => (
                     <tr key={row.id} className="hover:bg-[#F2F4F6]/30 transition-colors">
-                      <td className="px-4 py-3 text-sm text-[#434655]">
+                      <td className="px-3 py-3 text-sm text-[#434655]">
                         {editingRow === row.id ? (
-                          <input type="date" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaDate || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaDate: e.target.value })} />
+                          <DateInput aria-label="Payment date" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaDate || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaDate: e.target.value })} />
                         ) : formatDate(row.jamaDate)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         {editingRow === row.id ? (
-                          <input type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaTxnType || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaTxnType: e.target.value })} />
+                          <input aria-label="Payment type" type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaTxnType || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaTxnType: e.target.value })} />
                         ) : (
                           <span className="inline-block text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100/50 text-emerald-700">{row.jamaTxnType}</span>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-right font-semibold text-[#191C1E]">
+{editingRow === row.id ? (
+                          <input aria-label="Remark" type="text" className="mt-1 w-full px-2 py-1 font-normal text-[#191C1E] border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaRemark || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaRemark: e.target.value })} />
+                        ) : <RemarkCell text={row.jamaRemark} />}
+</td>
+                      <td className="px-3 py-3 text-sm text-right font-semibold text-[#191C1E]">
                         {editingRow === row.id ? (
-                          <input type="number" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm text-right focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaAmount || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaAmount: e.target.value })} />
+                          <input aria-label="Payment amount" type="number" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm text-right focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaAmount || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaAmount: e.target.value })} />
                         ) : formatCurrency(row.jamaAmount)}
                       </td>
-                      <td className="px-4 py-3 text-sm text-[#434655]">
-                        {editingRow === row.id ? (
-                          <input type="text" className="w-full px-2 py-1 border border-[#C3C6D7]/30 rounded-lg text-sm focus:ring-2 focus:ring-[#004AC6]/20 focus:border-[#004AC6] outline-none" value={editDraft.jamaRemark || ''} onChange={(e) => setEditDraft({ ...editDraft, jamaRemark: e.target.value })} />
-                        ) : row.jamaRemark}
-                      </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-3 py-3 text-center">
                         {editingRow === row.id ? (
                           <div className="flex justify-center gap-1">
-                            <button className="p-1.5 text-green-600 hover:bg-green-50 rounded-full transition cursor-pointer" onClick={() => handleSaveEdit(row.id)}><Save size={16} /></button>
-                            <button className="p-1.5 text-[#434655] hover:bg-gray-100 rounded-full transition cursor-pointer" onClick={() => setEditingRow(null)}><X size={16} /></button>
+                            <button aria-label="Save changes" className="p-1 text-green-600 hover:bg-green-50 rounded-full transition cursor-pointer" onClick={() => handleSaveEdit(row.id)}><Save size={16} /></button>
+                            <button aria-label="Cancel editing" className="p-1 text-[#434655] hover:bg-gray-100 rounded-full transition cursor-pointer" onClick={() => setEditingRow(null)}><X size={16} /></button>
                           </div>
                         ) : (
                           <div className="flex items-center justify-center gap-1">
-                            <button className="p-1.5 rounded-full hover:bg-white text-[#434655] hover:text-[#004AC6] transition-all hover:shadow-sm cursor-pointer" onClick={() => handleEditClick(row)}><Edit size={16} /></button>
-                            <button className="p-1.5 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all hover:shadow-sm cursor-pointer" onClick={() => setDeleteTarget(row)}><Trash2 size={16} /></button>
+                            <button aria-label="Edit entry" className="p-1 rounded-full hover:bg-white text-[#434655] hover:text-[#004AC6] transition-all hover:shadow-sm cursor-pointer" onClick={() => handleEditClick(row)}><Edit size={16} /></button>
+                            <button aria-label="Delete entry" className="p-1 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all hover:shadow-sm cursor-pointer" onClick={() => setDeleteTarget(row)}><Trash2 size={16} /></button>
                           </div>
                         )}
                       </td>
                     </tr>
                   )) : (
-                    <tr><td colSpan="5" className="px-4 py-8 text-center text-[#434655] text-sm">No jama entries found.</td></tr>
+                    <tr><td colSpan="4" className="px-3 py-8 text-center text-[#434655] text-sm">No jama entries found.</td></tr>
                   )}
                 </tbody>
                 <tfoot>
                   <tr className="bg-[#F2F4F6]/50">
-                    <td colSpan="2" className="px-4 py-3 text-right text-sm font-extrabold text-[#191C1E]">Total Jama</td>
-                    <td className="px-4 py-3 text-right text-sm font-extrabold text-[#191C1E]">{formatCurrency(jamaTotal)}</td>
-                    <td colSpan="2"></td>
+                    <td colSpan="2" className="px-3 py-3 text-right text-sm font-bold text-[#191C1E]">Total Jama</td>
+                    <td className="px-3 py-3 text-right text-sm font-bold text-[#191C1E]">{formatCurrency(jamaTotal)}</td>
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -1119,22 +920,17 @@ const SupplierAccountDetail = () => {
 
       {/* Delete Confirmation Modal — Stitch Glass Overlay */}
       {deleteTarget !== null && (
-        <div
+        <div role="presentation"
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 outline-none"
           style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-entry-heading"
-          tabIndex={-1}
-          ref={deleteModalRef}
           onKeyDown={(e) => { if (e.key === 'Escape' && !isDeleting) setDeleteTarget(null); }}
           onClick={(e) => { if (e.target === e.currentTarget && !isDeleting) setDeleteTarget(null); }}
         >
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-entry-heading" tabIndex={-1} ref={deleteModalRef} className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 outline-none">
             <div className="w-12 h-12 rounded-full bg-red-100/50 flex items-center justify-center text-red-600 mb-6">
               <Trash2 size={28} />
             </div>
-            <h2 id="delete-entry-heading" className="text-2xl font-extrabold text-[#0F172A] tracking-tight mb-3">
+            <h2 id="delete-entry-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3">
               {deleteTarget?.type === 'maal' && deleteTarget?.isLinkedToOrder ? 'Delete Order Entry?' : 'Delete Entry?'}
             </h2>
             <p className="text-[#434655] leading-relaxed mb-8">
@@ -1150,17 +946,17 @@ const SupplierAccountDetail = () => {
               if (linkedPayment) {
                 return (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6">
-                    <label className="flex items-start gap-3 cursor-pointer">
-                      <input
+                    <label htmlFor="delete-also-payment" className="flex items-start gap-3 cursor-pointer">
+                      <input id="delete-also-payment"
                         type="checkbox"
                         checked={deleteAlsoPayment}
                         onChange={(e) => setDeleteAlsoPayment(e.target.checked)}
                         className="w-5 h-5 mt-0.5 rounded border-amber-300 text-red-600 focus:ring-red-500/20 cursor-pointer shrink-0"
                       />
-                      <div>
+                      <span className="block">
                         <span className="text-sm font-bold text-amber-800 block">Also delete ₹{Number(linkedPayment.amount || 0).toLocaleString('en-IN')} linked payment from ledger (Jama)</span>
                         <span className="text-xs text-amber-600 mt-1 block">If unchecked, only this entry will be deleted. The payment will remain in the ledger.</span>
-                      </div>
+                      </span>
                     </label>
                   </div>
                 );
@@ -1193,21 +989,17 @@ const SupplierAccountDetail = () => {
 
       {/* ─── Bulk Delete Confirmation Modal ─── */}
       {showBulkDeleteModal && (
-        <div
-          ref={bulkDeleteModalRef}
-          tabIndex={-1}
-          aria-labelledby="bulk-delete-heading"
+        <div role="presentation"
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 outline-none"
           style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
-          role="dialog" aria-modal="true"
           onClick={(e) => { if (e.target === e.currentTarget && !isBulkDeleting) setShowBulkDeleteModal(false); }}
           onKeyDown={(e) => { if (e.key === 'Escape' && !isBulkDeleting) setShowBulkDeleteModal(false); }}
         >
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8">
+          <div role="dialog" aria-modal="true" aria-labelledby="bulk-delete-heading" tabIndex={-1} ref={bulkDeleteModalRef} className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 outline-none">
             <div className="w-12 h-12 rounded-full bg-red-100/50 flex items-center justify-center text-red-600 mb-6">
               <Trash2 size={28} />
             </div>
-            <h2 id="bulk-delete-heading" className="text-2xl font-extrabold text-[#0F172A] tracking-tight mb-3">Delete Filtered Entries?</h2>
+            <h2 id="bulk-delete-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3">Delete Filtered Entries?</h2>
             <p className="text-[#434655] leading-relaxed mb-4">
               This will permanently delete all currently visible entries. This action cannot be undone.
             </p>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, Trash2, CheckCheck, ExternalLink, X } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import PageLoader from '../../components/PageLoader';
+import { formatDMY } from '../../utils/dateUtils';
 
 const NotificationsPage = () => {
   const navigate = useNavigate();
@@ -29,16 +30,8 @@ const NotificationsPage = () => {
       const data = await window.api.invoke('notifications:getUnreadCount');
       // Dispatch a custom event so NavBar can pick it up without a full context provider
       window.dispatchEvent(new CustomEvent('notifications:localUpdate', { detail: data.count }));
-    } catch (_) { /* silent */ }
+    } catch { /* silent */ }
   }, []);
-
-  const handleMarkRead = async (id) => {
-    try {
-      await window.api.invoke('notifications:markRead', id);
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: 1 } : n));
-      broadcastCount();
-    } catch (_) { toast.error('Failed to mark as read'); }
-  };
 
   const handleMarkAllRead = async () => {
     try {
@@ -46,7 +39,7 @@ const NotificationsPage = () => {
       setNotifications(prev => prev.map(n => ({ ...n, is_read: 1 })));
       broadcastCount();
       toast.success('All notifications marked as read');
-    } catch (_) { toast.error('Failed to mark all as read'); }
+    } catch { toast.error('Failed to mark all as read'); }
   };
 
   const handleDelete = async (id, e) => {
@@ -55,7 +48,7 @@ const NotificationsPage = () => {
       await window.api.invoke('notifications:delete', id);
       setNotifications(prev => prev.filter(n => n.id !== id));
       broadcastCount();
-    } catch (_) { toast.error('Failed to delete notification'); }
+    } catch { toast.error('Failed to delete notification'); }
   };
 
   const handleDeleteAll = async () => {
@@ -64,7 +57,7 @@ const NotificationsPage = () => {
       setNotifications([]);
       broadcastCount();
       toast.success('All notifications deleted');
-    } catch (_) { toast.error('Failed to delete all'); }
+    } catch { toast.error('Failed to delete all'); }
   };
 
   const handleOpenAccount = async (notif) => {
@@ -91,7 +84,7 @@ const NotificationsPage = () => {
     if (hrs < 24) return `${hrs}h ago`;
     const days = Math.floor(hrs / 24);
     if (days < 30) return `${days}d ago`;
-    return new Date(isoStr).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    return formatDMY(isoStr);
   };
 
   const unreadCount = notifications.filter(n => !n.is_read).length;
@@ -103,7 +96,7 @@ const NotificationsPage = () => {
         <div className="max-w-4xl mx-auto">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
             <div>
-              <h1 className="text-3xl font-extrabold tracking-tight text-[#191C1E] mb-1">Notifications</h1>
+              <h1 className="text-3xl font-bold tracking-tight text-[#191C1E] mb-1">Notifications</h1>
               <p className="text-[#434655] text-sm font-medium">
                 Pending invoice payment reminders
                 {unreadCount > 0 && (
@@ -156,6 +149,7 @@ const NotificationsPage = () => {
             notifications.map(notif => (
               <div
                 key={notif.id}
+                role="presentation" /* mouse shortcut: keyboard users use the "Open account" button on the right */
                 onClick={() => handleOpenAccount(notif)}
                 className={`group relative bg-white rounded-xl shadow-sm border transition-all duration-150 cursor-pointer hover:shadow-md hover:border-[#C3C6D7]/30 ${
                   notif.is_read
@@ -199,7 +193,7 @@ const NotificationsPage = () => {
                       {/* Date */}
                       {notif.invoice_date && (
                         <span className="text-[10px] text-[#94A3B8] font-medium">
-                          Invoice: {new Date(notif.invoice_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                          Invoice: {formatDMY(notif.invoice_date)}
                         </span>
                       )}
                     </div>
@@ -219,18 +213,19 @@ const NotificationsPage = () => {
                       <span className="text-[10px] text-[#94A3B8] font-medium">
                         {timeAgo(notif.created_at)}
                       </span>
-                      <span className="text-sm font-black text-[#191C1E]">
+                      <span className="text-sm font-bold text-[#191C1E]">
                         ₹{Math.round(notif.pending_amount).toLocaleString('en-IN')}
                       </span>
                     </div>
                   </div>
 
                   {/* Actions */}
-                  <div className="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                     <button
                       onClick={(e) => { e.stopPropagation(); handleOpenAccount(notif); }}
                       className="cursor-pointer p-2 rounded-full hover:bg-[#F2F4F6] text-[#434655] hover:text-[#004AC6] transition-all"
                       title="Open account"
+                      aria-label={`Open account ${notif.account_name}`}
                     >
                       <ExternalLink size={14} />
                     </button>
@@ -238,6 +233,7 @@ const NotificationsPage = () => {
                       onClick={(e) => handleDelete(notif.id, e)}
                       className="cursor-pointer p-2 rounded-full hover:bg-[#F2F4F6] text-[#434655] hover:text-[#DC2626] transition-all"
                       title="Delete"
+                      aria-label={`Delete notification for ${notif.account_name}`}
                     >
                       <X size={14} />
                     </button>

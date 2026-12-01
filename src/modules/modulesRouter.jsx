@@ -27,7 +27,7 @@ const NotificationsPage = React.lazy(() => import('./notifications/Notifications
 import PageLoader from '../components/PageLoader';
 
 const ModulesRouter = () => (
-  <div className="ml-0 md:ml-[240px] w-[100vw] md:w-[calc(100vw-240px)]">
+  <div className="app-content w-[100vw]">
     <Suspense fallback={<PageLoader variant="inline" />}>
       <Routes>
         {/* Invoices */}

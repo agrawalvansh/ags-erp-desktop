@@ -1,45 +1,26 @@
 import jsPDF from 'jspdf';
+import { normalizePaper } from '../../utils/paper';
 import autoTable from 'jspdf-autotable';
-import { getLocalDateString } from '../../utils/dateUtils';
-
-/**
- * Format a number with Indian comma notation: 12,34,567.00
- */
-const formatIndian = (num, decimals = 2) => {
-  const n = Number(num);
-  if (isNaN(n)) return '0';
-  return n.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-};
+import { getLocalDateString, formatDMY } from '../../utils/dateUtils';
+import { formatRate } from '../../utils/formatMoney';
 
 /**
  * Format date to DD/MM/YYYY
  */
-const fmtDate = (dateStr) => {
-  if (!dateStr) return '';
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const yyyy = d.getFullYear();
-    return `${dd}/${mm}/${yyyy}`;
-  } catch {
-    return dateStr;
-  }
-};
+const fmtDate = formatDMY;
 
 /**
  * Format ISO date to short readable: "13 Jun 25"
  */
-const fmtShortDate = (isoStr) => {
-  if (!isoStr) return '—';
-  try {
-    const d = new Date(isoStr);
-    if (isNaN(d.getTime())) return '—';
-    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
-  } catch {
-    return '—';
-  }
+
+
+// ─── Paper layouts (millimetres; font sizes in points). A4 = the original values. A5 (148 mm wide) is the default
+// and has its own hard-coded values: smaller margins and fonts, narrower fixed columns (the Product column takes the rest).
+const LAYOUT = {
+  A4: { format: 'a4', margin: 14, title: 16, small: 8, body: 9, big: 11, pad: 2, headPad: 2.5, detailBlock: 62,
+        cols: { sno: 10, size: 20, unit: 16, costWith: 28, sellWith: 28, updWith: 24, sellWithout: 30, updWithout: 24 } },
+  A5: { format: 'a5', margin: 8, title: 14, small: 7, body: 8, big: 10, pad: 1.5, headPad: 2, detailBlock: 52,
+        cols: { sno: 8, size: 15, unit: 12, costWith: 19, sellWith: 20, updWith: 20, sellWithout: 24, updWithout: 22 } },
 };
 
 /**
@@ -53,9 +34,11 @@ const fmtShortDate = (isoStr) => {
 export function generatePriceListPDF(data) {
   const { products, includeCostPrice = false } = data;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const paper = normalizePaper(data.paper); // 'A5' unless the user ticked "Print on A4 paper"
+  const L = LAYOUT[paper];
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: L.format });
   const pageWidth = doc.internal.pageSize.getWidth(); // 210mm for A4
-  const margin = 14;
+  const margin = L.margin;
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
 
@@ -75,7 +58,7 @@ export function generatePriceListPDF(data) {
 
   // Title centered
   setDefaultFont('bold');
-  doc.setFontSize(16);
+  doc.setFontSize(L.title);
   doc.setTextColor(...black);
   doc.text('PRICE LIST', pageWidth / 2, y + 3, { align: 'center' });
 
@@ -83,18 +66,18 @@ export function generatePriceListPDF(data) {
 
   // ─── Subtitle: date + product count ───
   const rightValX = pageWidth - margin;
-  const rightLabelX = pageWidth - margin - 62;
+  const rightLabelX = pageWidth - margin - L.detailBlock;
   let rightY = y;
 
   setDefaultFont('bold');
-  doc.setFontSize(8);
+  doc.setFontSize(L.small);
   doc.setTextColor(...medGray);
   doc.text('CATALOG DETAILS', rightValX, rightY, { align: 'right' });
   rightY += 5;
 
   const drawDetailRow = (label, value) => {
     setDefaultFont('normal');
-    doc.setFontSize(9);
+    doc.setFontSize(L.body);
     doc.setTextColor(...darkGray);
     doc.text(label, rightLabelX, rightY);
     setDefaultFont('bold');
@@ -124,25 +107,26 @@ export function generatePriceListPDF(data) {
     product: item.productName || '',
     size: item.size || '-',
     unit: item.packingType || '',
-    costPrice: formatIndian(item.costPrice),
-    sellingPrice: formatIndian(item.sellingPrice, 0),
-    updatedAt: fmtShortDate(item.updatedAt),
+    // prices are rates: printed exactly (4.5 -> 4.50), never rounded (CHG-027)
+    costPrice: formatRate(item.costPrice),
+    sellingPrice: formatRate(item.sellingPrice),
+    updatedAt: fmtDate(item.updatedAt),
   }));
 
   const columnStyles = {
-    0: { halign: 'center', cellWidth: 10, font: 'helvetica' },  // #
+    0: { halign: 'center', cellWidth: L.cols.sno, font: 'helvetica' },  // #
     1: { halign: 'left', cellWidth: 'auto', font: 'helvetica' },  // Product
-    2: { halign: 'center', cellWidth: 20, font: 'helvetica' },  // Size
-    3: { halign: 'center', cellWidth: 16, font: 'helvetica' },  // Unit
+    2: { halign: 'center', cellWidth: L.cols.size, font: 'helvetica' },  // Size
+    3: { halign: 'center', cellWidth: L.cols.unit, font: 'helvetica' },  // Unit
   };
 
   if (includeCostPrice) {
-    columnStyles[4] = { halign: 'right', cellWidth: 28, font: 'helvetica' }; // Cost Price
-    columnStyles[5] = { halign: 'center', cellWidth: 28, font: 'helvetica' }; // Selling Price
-    columnStyles[6] = { halign: 'center', cellWidth: 24, font: 'helvetica' }; // Price Updated
+    columnStyles[4] = { halign: 'center', cellWidth: L.cols.costWith, font: 'helvetica' }; // Cost Price (centered like Selling Price)
+    columnStyles[5] = { halign: 'center', cellWidth: L.cols.sellWith, font: 'helvetica' }; // Selling Price
+    columnStyles[6] = { halign: 'center', cellWidth: L.cols.updWith, font: 'helvetica' }; // Price Updated
   } else {
-    columnStyles[4] = { halign: 'center', cellWidth: 30, font: 'helvetica' }; // Selling Price
-    columnStyles[5] = { halign: 'center', cellWidth: 24, font: 'helvetica' }; // Price Updated
+    columnStyles[4] = { halign: 'center', cellWidth: L.cols.sellWithout, font: 'helvetica' }; // Selling Price
+    columnStyles[5] = { halign: 'center', cellWidth: L.cols.updWithout, font: 'helvetica' }; // Price Updated
   }
 
   autoTable(doc, {
@@ -153,9 +137,9 @@ export function generatePriceListPDF(data) {
     headStyles: {
       fillColor: white,
       textColor: black,
-      fontSize: 8,
+      fontSize: L.small,
       fontStyle: 'bold',
-      cellPadding: 2.5,
+      cellPadding: L.headPad,
       halign: 'center',
       valign: 'middle',
       lineColor: borderGray,
@@ -163,8 +147,8 @@ export function generatePriceListPDF(data) {
       font: 'helvetica',
     },
     styles: {
-      fontSize: 9,
-      cellPadding: 2,
+      fontSize: L.body,
+      cellPadding: L.pad,
       overflow: 'linebreak',
       valign: 'middle',
       textColor: black,
@@ -190,18 +174,18 @@ export function generatePriceListPDF(data) {
   // ─── Footer summary ───
   y = doc.lastAutoTable.finalY + 8;
   setDefaultFont('bold');
-  doc.setFontSize(9);
+  doc.setFontSize(L.body);
   doc.setTextColor(...darkGray);
   doc.text(`Total Products: ${products.length}`, margin, y);
 
   setDefaultFont('normal');
-  doc.setFontSize(8);
+  doc.setFontSize(L.small);
   doc.setTextColor(...medGray);
-  doc.text(`Generated on ${new Date().toLocaleDateString('en-IN')}`, rightValX, y, { align: 'right' });
+  doc.text(`Generated on ${fmtDate(getLocalDateString())}`, rightValX, y, { align: 'right' });
 
   // ─── Return PDF data ───
   const pdfBase64 = doc.output('datauristring').split(',')[1];
   const fileName = `Price_List_${getLocalDateString()}`;
 
-  return { pdfBase64, fileName };
+  return { pdfBase64, fileName, paper };
 }

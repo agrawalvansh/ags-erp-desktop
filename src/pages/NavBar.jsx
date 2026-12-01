@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../AuthContext';
 import { 
   FileText, List, 
   User, 
-  LogOut, Store, Package, ReceiptIndianRupee, ChevronDown, Bell
+  LogOut, Store, Package, ReceiptIndianRupee, ChevronDown, Bell, PanelLeftOpen, PanelLeftClose
 } from 'lucide-react';
 
 // Navigation items grouped by section
@@ -58,11 +58,16 @@ const navSections = [
   }
 ];
 
+const SIDEBAR_RAIL = 72;
+const SIDEBAR_OPEN = 240;
+const PIN_KEY = 'ags.sidebar.pinned';
+const readPinned = () => { try { return localStorage.getItem(PIN_KEY) === '1'; } catch { return false; } };
+
 const Layout = ({ children }) => {
   return (
     <div className="flex min-h-screen overflow-x-hidden">
       <NavBar />
-      <main className="flex-1 ml-[240px] print:ml-0">
+      <main className="flex-1 app-content">
         {children}
       </main>
     </div>
@@ -77,13 +82,32 @@ const NavBar = () => {
   const [expandedDropdowns, setExpandedDropdowns] = useState({});
   const [unreadCount, setUnreadCount] = useState(0);
 
+  // Sidebar: a slim icon rail that opens while the pointer (or keyboard focus) is on it. It opens OVER the page, so
+  // the page never moves or re-wraps on hover. "Pin" keeps it open and the page makes room for it (the old look).
+  const [pinned, setPinned] = useState(readPinned);
+  const [hovered, setHovered] = useState(false);
+  const [kbFocus, setKbFocus] = useState(false);
+  const timer = useRef(null);
+  const open = pinned || hovered || kbFocus;
+  const rowW = open ? 'w-full' : 'w-12'; // in the rail every row is a 48px square (a clean active pill), not a clipped bar
+  const fade = `transition-opacity duration-150 ${open ? 'opacity-100 delay-75' : 'opacity-0'}`;
+
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--sidebar-w', pinned ? `${SIDEBAR_OPEN}px` : `${SIDEBAR_RAIL}px`);
+    try { localStorage.setItem(PIN_KEY, pinned ? '1' : '0'); } catch { /* storage unavailable: just not remembered */ }
+  }, [pinned]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const hoverIn = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setHovered(true), 70); };
+  const hoverOut = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setHovered(false), 160); };
+
   // Fetch unread notification count on mount + listen for live updates
   useEffect(() => {
     const fetchCount = async () => {
       try {
         const data = await window.api.invoke('notifications:getUnreadCount');
         if (data && typeof data.count === 'number') setUnreadCount(data.count);
-      } catch (e) { /* silent */ }
+      } catch { /* silent */ }
     };
     fetchCount();
     // Listen for updates from main process (startup scan)
@@ -140,13 +164,25 @@ const NavBar = () => {
   };
 
   return (
-    <nav className="fixed top-0 left-0 h-screen w-[240px] bg-white border-r border-[#E2E8F0] flex flex-col z-40 print:hidden">
+    <nav
+      aria-label="Main navigation"
+      onMouseEnter={hoverIn}
+      onMouseLeave={hoverOut}
+      onFocus={(e) => { if (e.target.matches?.(':focus-visible')) setKbFocus(true); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setKbFocus(false); }}
+      style={{ width: open ? SIDEBAR_OPEN : SIDEBAR_RAIL }}
+      className={`fixed top-0 left-0 h-screen bg-white border-r border-[#E2E8F0] z-[60] overflow-hidden print:hidden transition-[width,box-shadow] duration-200 ease-out ${
+        open && !pinned ? 'shadow-[10px_0_30px_-14px_rgba(15,23,42,0.35)]' : ''
+      }`}
+    >
+     {/* fixed-width panel: the rail only reveals more of it, so text never re-wraps while the width animates */}
+     <div className="flex h-full flex-col" style={{ width: SIDEBAR_OPEN }}>
       {/* Logo Section */}
-      <div className="flex items-center gap-3 px-5 py-5 border-b border-[#E2E8F0] flex-shrink-0">
+      <div className="flex items-center gap-3 px-4 py-5 border-b border-[#E2E8F0] flex-shrink-0">
         <div className="w-10 h-10 rounded-xl bg-[#2563EB] flex items-center justify-center flex-shrink-0 shadow-sm">
           <Store className="w-5 h-5 text-white" />
         </div>
-        <div className="min-w-0">
+        <div className={`min-w-0 ${fade}`}>
           <h1 className="text-sm font-bold text-[#0F172A] truncate leading-tight">
             Amit General Stores
           </h1>
@@ -159,8 +195,11 @@ const NavBar = () => {
         {navSections.map((section, sIdx) => (
           <div key={sIdx} className="mb-1">
             {/* Section Label */}
-            <p className="px-5 pt-4 pb-2 text-[10px] font-bold tracking-wider text-[#64748B] uppercase select-none">
-              {section.label}
+            <p className="relative px-5 pt-4 pb-2 text-[10px] font-semibold tracking-wider text-[#64748B] uppercase select-none whitespace-nowrap">
+              <span className={fade}>{section.label}</span>
+              {sIdx > 0 && (
+                <span aria-hidden="true" className={`absolute left-6 top-6 w-6 border-t border-[#E2E8F0] transition-opacity duration-150 ${open ? 'opacity-0' : 'opacity-100 delay-75'}`} />
+              )}
             </p>
 
             <ul className="space-y-0.5 px-3">
@@ -171,7 +210,7 @@ const NavBar = () => {
                       {/* Dropdown Parent */}
                       <button
                         onClick={() => toggleDropdown(item.title)}
-                        className={`cursor-pointer w-full flex items-center px-3 py-2.5 rounded-lg transition-all duration-150 group ${
+                        className={`cursor-pointer ${rowW} flex items-center px-3.5 py-2.5 rounded-lg transition-all duration-200 group ${
                           isParentActive(item.dropdown)
                             ? 'bg-[#2563EB] text-white shadow-sm'
                             : 'text-[#434655] hover:bg-[#F2F4F6]'
@@ -182,26 +221,26 @@ const NavBar = () => {
                         }`}>
                           {item.icon}
                         </span>
-                        <span className="flex-1 text-left text-[13px] font-medium">
+                        <span className={`flex-1 text-left text-[13px] font-medium whitespace-nowrap ${fade}`}>
                           {item.title}
                         </span>
                         <ChevronDown 
                           size={14} 
-                          className={`transition-transform duration-200 ${
+                          className={`${fade} transition-transform duration-200 ${
                             expandedDropdowns[item.title] ? 'rotate-180' : ''
                           } ${isParentActive(item.dropdown) ? 'text-white/70' : 'text-[#94A3B8]'}`}
                         />
                       </button>
 
                       {/* Dropdown Items — CSS grid animation (no framer-motion) */}
-                      <div className={`nav-dropdown ${expandedDropdowns[item.title] ? 'nav-dropdown-open' : ''}`}>
+                      <div className={`nav-dropdown ${expandedDropdowns[item.title] && open ? 'nav-dropdown-open' : ''}`}>
                         <div className="min-h-0">
                           <div className="ml-8 mt-1 space-y-1">
                             {item.dropdown.map((dropItem, dIdx) => (
                               <button
                                 key={dIdx}
                                 onClick={() => handleNavClick(dropItem.path)}
-                                className={`cursor-pointer block w-full text-left px-4 py-2 rounded-lg text-[13px] transition-all duration-150 ${
+                                className={`cursor-pointer block w-full text-left px-4 py-2 rounded-lg text-[13px] transition-all duration-200 ${
                                   isActive(dropItem.path)
                                     ? 'bg-[#1E40AF]/12 text-[#1E40AF] font-semibold'
                                     : 'text-[#434655] hover:bg-[#F2F4F6] hover:text-[#191C1E] font-medium'
@@ -218,7 +257,7 @@ const NavBar = () => {
                     /* Regular Nav Item */
                     <button
                       onClick={() => handleNavClick(item.path)}
-                      className={`cursor-pointer w-full flex items-center px-3 py-2.5 rounded-lg transition-all duration-150 group ${
+                      className={`cursor-pointer ${rowW} flex items-center px-3.5 py-2.5 rounded-lg transition-all duration-200 group ${
                         isActive(item.path)
                           ? 'bg-[#2563EB] text-white shadow-sm'
                           : 'text-[#434655] hover:bg-[#F2F4F6]'
@@ -229,7 +268,7 @@ const NavBar = () => {
                       }`}>
                         {item.icon}
                       </span>
-                      <span className="text-[13px] font-medium">
+                      <span className={`text-[13px] font-medium whitespace-nowrap ${fade}`}>
                         {item.title}
                       </span>
                     </button>
@@ -244,19 +283,36 @@ const NavBar = () => {
       {/* Notifications + Logout Section — bottom */}
       <div className="border-t border-[#E2E8F0] p-3 flex-shrink-0 space-y-0.5">
         <button
+          type="button"
+          onClick={() => setPinned((v) => !v)}
+          aria-pressed={pinned}
+          title={pinned ? 'Unpin sidebar' : 'Keep sidebar open'}
+          className={`cursor-pointer ${rowW} flex items-center px-3.5 py-2.5 rounded-lg text-[#434655] hover:bg-[#F2F4F6] transition-all duration-200 group`}
+        >
+          <span className="w-5 h-5 mr-3 flex items-center justify-center text-[#94A3B8] group-hover:text-[#434655]">
+            {pinned ? <PanelLeftClose size={20} aria-hidden="true" /> : <PanelLeftOpen size={20} aria-hidden="true" />}
+          </span>
+          <span className={`flex-1 text-left text-[13px] font-medium whitespace-nowrap ${fade}`}>
+            {pinned ? 'Unpin sidebar' : 'Keep sidebar open'}
+          </span>
+        </button>
+        <button
           onClick={() => handleNavClick('/notifications')}
-          className={`cursor-pointer w-full flex items-center px-3 py-2.5 rounded-lg transition-all duration-150 group ${
+          className={`cursor-pointer ${rowW} flex items-center px-3.5 py-2.5 rounded-lg transition-all duration-200 group ${
             isActive('/notifications')
               ? 'bg-[#2563EB] text-white shadow-sm'
               : 'text-[#434655] hover:bg-[#F2F4F6]'
           }`}
         >
-          <span className={`w-5 h-5 mr-3 flex items-center justify-center ${
+          <span className={`relative w-5 h-5 mr-3 flex items-center justify-center ${
             isActive('/notifications') ? 'text-white' : 'text-[#94A3B8] group-hover:text-[#434655]'
           }`}>
             <Bell size={20} />
+            {unreadCount > 0 && !open && (
+              <span aria-hidden="true" className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-[#DC2626] ring-2 ring-white" />
+            )}
           </span>
-          <span className="flex-1 text-left text-[13px] font-medium">
+          <span className={`flex-1 text-left text-[13px] font-medium whitespace-nowrap ${fade}`}>
             Notifications
           </span>
           {unreadCount > 0 && (
@@ -267,16 +323,17 @@ const NavBar = () => {
         </button>
         <button
           onClick={() => handleNavClick('/logout')}
-          className="cursor-pointer w-full flex items-center px-3 py-2.5 rounded-lg text-[#DC2626] hover:bg-red-50 transition-all duration-150"
+          className={`cursor-pointer ${rowW} flex items-center px-3.5 py-2.5 rounded-lg text-[#DC2626] hover:bg-red-50 transition-all duration-200`}
         >
           <span className="w-5 h-5 mr-3 flex items-center justify-center">
             <LogOut size={20} />
           </span>
-          <span className="text-[13px] font-medium">
+          <span className={`text-[13px] font-medium whitespace-nowrap ${fade}`}>
             Logout
           </span>
         </button>
       </div>
+     </div>
     </nav>
   );
 };

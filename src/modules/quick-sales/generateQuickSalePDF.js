@@ -1,6 +1,9 @@
 import jsPDF from 'jspdf';
+import { normalizePaper } from '../../utils/paper';
 import autoTable from 'jspdf-autotable';
 import { NotoSansDevanagariBase64 } from '../../assets/fonts/NotoSansDevanagari';
+import { formatAmount } from '../../../shared/invoiceTotals';
+import { formatDMY } from '../../utils/dateUtils';
 
 // ─── Formatting helpers ───
 const formatIndian = (num) => {
@@ -9,11 +12,8 @@ const formatIndian = (num) => {
   return n.toLocaleString('en-IN');
 };
 
-const fmtNum = (value) => {
-  const num = parseFloat(value) || 0;
-  if (Number.isInteger(num)) return num.toString();
-  return num.toFixed(2);
-};
+// same helper as the screen: whole numbers plain, otherwise 2-3 decimals
+const fmtNum = (value) => formatAmount(parseFloat(value) || 0);
 
 const fmtQty = (val) => {
   const n = parseFloat(val) || 0;
@@ -21,19 +21,7 @@ const fmtQty = (val) => {
   return n.toFixed(3);
 };
 
-const fmtDate = (dateStr) => {
-  if (!dateStr) return '';
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const yyyy = d.getFullYear();
-    return `${dd}/${mm}/${yyyy}`;
-  } catch {
-    return dateStr;
-  }
-};
+const fmtDate = formatDMY;
 
 /**
  * Register Devanagari font with a jsPDF doc instance.
@@ -49,6 +37,15 @@ function registerDevanagariFont(doc) {
   }
 }
 
+// ─── Paper layouts (millimetres; font sizes in points). A4 = the original values. A5 (148 mm wide) is the default
+// and has its own hard-coded values: smaller margins and fonts, narrower fixed columns (the Product column takes the rest).
+const LAYOUT = {
+  A4: { format: 'a4', margin: 14, title: 16, small: 8, body: 9, big: 11, pad: 2, headPad: 2.5, detailBlock: 62, totalsBlock: 72,
+        cols: { sno: 8, size: 20, qty: 16, unit: 14, rate: 22, amount: 26 } },
+  A5: { format: 'a5', margin: 8, title: 14, small: 7, body: 8, big: 10, pad: 1.5, headPad: 2, detailBlock: 52, totalsBlock: 62,
+        cols: { sno: 6, size: 15, qty: 13, unit: 10, rate: 17, amount: 20 } },
+};
+
 /**
  * Generate a professional B&W Quick Sale PDF.
  * Returns { pdfBase64, fileName }
@@ -61,9 +58,11 @@ export function generateQuickSalePDF(data) {
     isPrivateNote
   } = data;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const paper = normalizePaper(data.paper); // 'A5' unless the user ticked "Print on A4 paper"
+  const L = LAYOUT[paper];
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: L.format });
   const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
-  const margin = 14;
+  const margin = L.margin;
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
 
@@ -89,7 +88,7 @@ export function generateQuickSalePDF(data) {
 
   // Title centered
   setDefaultFont('bold');
-  doc.setFontSize(16);
+  doc.setFontSize(L.title);
   doc.setTextColor(...black);
   doc.text('QUICK SALE', pageWidth / 2, y + 3, { align: 'center' });
 
@@ -97,18 +96,18 @@ export function generateQuickSalePDF(data) {
 
   // ─── Sale details (right-aligned) ───
   const rightValX = pageWidth - margin;
-  const rightLabelX = pageWidth - margin - 62;
+  const rightLabelX = pageWidth - margin - L.detailBlock;
   let rightY = y;
 
   setDefaultFont('bold');
-  doc.setFontSize(8);
+  doc.setFontSize(L.small);
   doc.setTextColor(...medGray);
   doc.text('QS DETAILS', rightValX, rightY, { align: 'right' });
   rightY += 5;
 
   const drawDetailRow = (label, value) => {
     setDefaultFont('normal');
-    doc.setFontSize(9);
+    doc.setFontSize(L.body);
     doc.setTextColor(...darkGray);
     doc.text(label, rightLabelX, rightY);
     setDefaultFont('bold');
@@ -162,9 +161,9 @@ export function generateQuickSalePDF(data) {
     headStyles: {
       fillColor: white,
       textColor: black,
-      fontSize: 8,
+      fontSize: L.small,
       fontStyle: 'bold',
-      cellPadding: 2.5,
+      cellPadding: L.headPad,
       halign: 'center',
       valign: 'middle',
       lineColor: borderGray,
@@ -172,8 +171,8 @@ export function generateQuickSalePDF(data) {
       font: 'helvetica',
     },
     styles: {
-      fontSize: 9,
-      cellPadding: 2,
+      fontSize: L.body,
+      cellPadding: L.pad,
       overflow: 'linebreak',
       valign: 'middle',
       textColor: black,
@@ -186,13 +185,13 @@ export function generateQuickSalePDF(data) {
       fillColor: white,
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 8, font: 'helvetica' },
+      0: { halign: 'center', cellWidth: L.cols.sno, font: 'helvetica' },
       1: { halign: 'left', cellWidth: 'auto' },
-      2: { halign: 'center', cellWidth: 20, font: 'helvetica' },
-      3: { halign: 'center', cellWidth: 16, font: 'helvetica' },
-      4: { halign: 'center', cellWidth: 14, font: 'helvetica' },
-      5: { halign: 'center', cellWidth: 22, font: 'helvetica' },
-      6: { halign: 'center', cellWidth: 26, font: 'helvetica' },
+      2: { halign: 'center', cellWidth: L.cols.size, font: 'helvetica' },
+      3: { halign: 'center', cellWidth: L.cols.qty, font: 'helvetica' },
+      4: { halign: 'center', cellWidth: L.cols.unit, font: 'helvetica' },
+      5: { halign: 'center', cellWidth: L.cols.rate, font: 'helvetica' },
+      6: { halign: 'center', cellWidth: L.cols.amount, font: 'helvetica' },
     },
     margin: { left: margin, right: margin },
     tableWidth: contentWidth,
@@ -213,24 +212,33 @@ export function generateQuickSalePDF(data) {
   y = doc.lastAutoTable.finalY + 6;
 
   // ─── BOTTOM SECTION: Remark (left) + Totals (right) ───
-  const totalsBlockWidth = 72;
+  const totalsBlockWidth = L.totalsBlock;
   const totalsLabelX = pageWidth - margin - totalsBlockWidth;
   const totalsValueX = pageWidth - margin;
   let totalsY = y;
+  // The note and the totals must never run off the bottom of the page: a row that does not fit starts a new page.
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const bottomLimit = pageHeight - margin;
+  const ensureRoom = (yNow, need) => {
+    if (yNow + need <= bottomLimit) return yNow;
+    doc.addPage();
+    return margin + 4;
+  };
 
   // LEFT: Remark (skip if private note is checked)
   if (remark && remark.trim() && !isPrivateNote) {
     setDefaultFont('bold');
-    doc.setFontSize(8);
+    doc.setFontSize(L.small);
     doc.setTextColor(...medGray);
     doc.text('NOTE:', margin, y);
     setDefaultFont('normal');
-    doc.setFontSize(9);
+    doc.setFontSize(L.body);
     doc.setTextColor(...black);
     const maxRemarkWidth = totalsLabelX - margin - 10;
     const remarkLines = doc.splitTextToSize(remark.trim(), maxRemarkWidth);
     let remarkY = y + 4;
     remarkLines.forEach((line) => {
+      remarkY = ensureRoom(remarkY, 3.5);
       doc.text(line, margin, remarkY);
       remarkY += 3.5;
     });
@@ -239,8 +247,9 @@ export function generateQuickSalePDF(data) {
   // RIGHT: Totals
   const drawTotalRow = (label, value, opts = {}) => {
     const { bold, large } = opts;
+    totalsY = ensureRoom(totalsY, large ? 6 : 4.5);
     setDefaultFont(bold ? 'bold' : 'normal');
-    doc.setFontSize(large ? 11 : 9);
+    doc.setFontSize(large ? L.big : L.body);
     doc.setTextColor(...darkGray);
     doc.text(label, totalsLabelX, totalsY);
     doc.setTextColor(...black);
@@ -251,8 +260,8 @@ export function generateQuickSalePDF(data) {
 
   drawTotalRow('Subtotal', `Rs. ${fmtNum(total)}`);
 
-  if (Math.abs(roundOff) >= 0.01) {
-    drawTotalRow('Round Off', `Rs. ${roundOff >= 0 ? '+' : ''}${roundOff.toFixed(2)}`);
+  if (roundOff !== 0) {
+    drawTotalRow('Round Off', `Rs. ${roundOff > 0 ? '+' : ''}${formatAmount(roundOff)}`);
   }
 
   totalsY += 1;
@@ -264,5 +273,5 @@ export function generateQuickSalePDF(data) {
   const pdfBase64 = doc.output('datauristring').split(',')[1];
   const fileName = qsId ? `Quick Sale - ${qsId}` : 'Quick Sale';
 
-  return { pdfBase64, fileName };
+  return { pdfBase64, fileName, paper };
 }

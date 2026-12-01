@@ -3,6 +3,8 @@ import { Search, ChevronDown, Plus, Edit, Trash2, X, CalendarDays, SlidersHorizo
 import { toast } from 'react-hot-toast';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { naturalCompare } from '../../utils/productUtils';
+import { formatDMY } from '../../utils/dateUtils';
+import DateInput from '../../components/DateInput';
 
 const SupplierOrder = () => {
   const navigate = useNavigate();
@@ -185,16 +187,7 @@ const SupplierOrder = () => {
   };
 
   // Format date
-  const formatDate = (dateStr) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return dateStr;
-      return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-    } catch {
-      return dateStr;
-    }
-  };
+  const formatDate = formatDMY; // 23/11/2026 everywhere
 
   // Status badge styles
   const getStatusStyle = (status) => {
@@ -226,13 +219,13 @@ const SupplierOrder = () => {
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-6">
             <div>
-              <h2 className="text-3xl font-extrabold tracking-tight text-[#191C1E] mb-1">Supplier Orders</h2>
+              <h2 className="text-3xl font-bold tracking-tight text-[#191C1E] mb-1">Supplier Orders</h2>
               <p className="text-[#434655] text-sm font-medium">Orders sent to suppliers</p>
             </div>
             <div className="flex items-center gap-3">
               <div className="relative">
                 <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#434655]" />
-                <input
+                <input aria-label="Search orders"
                   ref={searchInputRef}
                   type="text"
                   placeholder="Search orders..."
@@ -241,7 +234,7 @@ const SupplierOrder = () => {
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
                 {searchTerm && (
-                  <button
+                  <button aria-label="Clear search"
                     onClick={() => { setSearchTerm(''); searchInputRef.current?.focus(); }}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-[#434655] hover:text-[#191C1E] cursor-pointer"
                   >
@@ -300,15 +293,15 @@ const SupplierOrder = () => {
               <div className="flex items-center gap-3">
                 <CalendarDays size={14} className="text-[#434655]" />
                 <div className="flex items-center gap-1.5">
-                  <label className="text-[10px] font-bold text-[#434655] uppercase">From</label>
-                  <input type="date" className="px-2.5 py-1 bg-[#F2F4F6] border-none rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 outline-none transition-all" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+                  <label htmlFor="supplieror-from" className="text-[10px] font-semibold text-[#434655] uppercase">From</label>
+                  <DateInput id="supplieror-from" className="px-2.5 py-1 bg-[#F2F4F6] border-none rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 outline-none transition-all" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <label className="text-[10px] font-bold text-[#434655] uppercase">To</label>
-                  <input type="date" className="px-2.5 py-1 bg-[#F2F4F6] border-none rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 outline-none transition-all" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+                  <label htmlFor="supplieror-to" className="text-[10px] font-semibold text-[#434655] uppercase">To</label>
+                  <DateInput id="supplieror-to" className="px-2.5 py-1 bg-[#F2F4F6] border-none rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 outline-none transition-all" value={toDate} onChange={(e) => setToDate(e.target.value)} />
                 </div>
                 {(fromDate || toDate) && (
-                  <button onClick={() => { setFromDate(''); setToDate(''); }} className="px-2.5 py-1 text-[10px] font-bold text-[#DC2626] bg-red-50 rounded-lg hover:bg-red-100 transition cursor-pointer uppercase tracking-wider">Clear</button>
+                  <button onClick={() => { setFromDate(''); setToDate(''); }} className="px-2.5 py-1 text-[10px] font-semibold text-[#DC2626] bg-red-50 rounded-lg hover:bg-red-100 transition cursor-pointer uppercase tracking-wider">Clear</button>
                 )}
               </div>
             </div>
@@ -323,9 +316,9 @@ const SupplierOrder = () => {
             <table className="w-full text-left border-collapse">
               <thead className="bg-[#F2F4F6] sticky top-0 z-10">
                 <tr>
-                  <th className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider">No.</th>
+                  <th className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider">No.</th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('orderNo')}
                   >
                     <div className="flex items-center">
@@ -333,7 +326,7 @@ const SupplierOrder = () => {
                     </div>
                   </th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('name')}
                   >
                     <div className="flex items-center">
@@ -341,7 +334,7 @@ const SupplierOrder = () => {
                     </div>
                   </th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('date')}
                   >
                     <div className="flex items-center">
@@ -349,14 +342,14 @@ const SupplierOrder = () => {
                     </div>
                   </th>
                   <th
-                    className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider text-center cursor-pointer hover:text-[#004AC6] transition-colors"
+                    className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider text-center cursor-pointer hover:text-[#004AC6] transition-colors"
                     onClick={() => handleSort('status')}
                   >
                     <div className="flex items-center justify-center">
                       Status <SortIcon column="status" />
                     </div>
                   </th>
-                  <th className="py-4 px-6 text-[11px] font-bold text-[#434655] uppercase tracking-wider text-right">Actions</th>
+                  <th className="py-4 px-6 text-[11px] font-semibold text-[#434655] uppercase tracking-wider text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -375,19 +368,19 @@ const SupplierOrder = () => {
                       <td className="py-5 px-6 font-bold text-[#191C1E] text-sm">{order.name}</td>
                       <td className="py-5 px-6 text-sm text-[#434655]">{formatDate(order.date)}</td>
                       <td className="py-5 px-6 text-center">
-                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${getStatusStyle(order.status)}`}>
+                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${getStatusStyle(order.status)}`}>
                           {order.status}
                         </span>
                       </td>
                       <td className="py-5 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
-                          <button
+                          <button aria-label={`Edit order ${order.orderNo}`}
                             onClick={() => navigate(`/orders/suppliers/${order.orderNo}`)}
                             className="p-2 rounded-full hover:bg-white text-[#434655] hover:text-[#004AC6] transition-all hover:shadow-sm cursor-pointer"
                           >
                             <Edit size={16} />
                           </button>
-                          <button
+                          <button aria-label={`Delete order ${order.orderNo}`}
                             onClick={() => setDeleteTarget(order.orderNo)}
                             className="p-2 rounded-full hover:bg-white text-[#434655] hover:text-[#DC2626] transition-all hover:shadow-sm cursor-pointer"
                           >
@@ -418,7 +411,7 @@ const SupplierOrder = () => {
                 of <span className="font-bold text-[#191C1E]">{filteredCount}</span> orders
               </p>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#434655] uppercase">Rows</span>
+                <span className="text-xs font-semibold text-[#434655] uppercase">Rows</span>
                 <div className="flex items-center bg-white rounded-lg border border-[#C3C6D7]/20 overflow-hidden">
                   {ROWS_OPTIONS.map(opt => (
                     <button
@@ -478,22 +471,17 @@ const SupplierOrder = () => {
 
       {/* ─── Delete Confirmation Modal — Stitch Glass Overlay ─── */}
       {deleteTarget !== null && (
-        <div
+        <div role="presentation"
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 outline-none"
           style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-order-heading"
-          tabIndex={-1}
-          ref={deleteModalRef}
           onKeyDown={(e) => { if (e.key === 'Escape' && !isDeleting) setDeleteTarget(null); }}
           onClick={(e) => { if (e.target === e.currentTarget && !isDeleting) setDeleteTarget(null); }}
         >
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-order-heading" tabIndex={-1} ref={deleteModalRef} className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 outline-none">
             <div className="w-12 h-12 rounded-full bg-red-100/50 flex items-center justify-center text-red-600 mb-6 mx-auto">
               <Trash2 size={28} />
             </div>
-            <h2 id="delete-order-heading" className="text-2xl font-extrabold text-[#0F172A] tracking-tight mb-3 text-center">Delete Order?</h2>
+            <h2 id="delete-order-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3 text-center">Delete Order?</h2>
             <p className="text-[#434655] leading-relaxed mb-8 text-center">
               Are you sure you want to delete order <span className="font-bold text-[#191C1E]">{deleteTarget}</span>? This action cannot be undone.
             </p>

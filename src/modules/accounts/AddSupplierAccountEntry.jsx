@@ -4,17 +4,13 @@ import { ArrowLeft, Trash2, Save } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import NavigationWarningModal from '../../components/NavigationWarningModal';
 import SelectDropdown from '../../components/SelectDropdown';
+import DateInput from '../../components/DateInput';
 
 // Reusable form for creating supplier maal / jama entries
-const AddSupplierAccountEntry = () => {
+const AddSupplierAccountEntryForm = () => {
   const { slug, type, id } = useParams(); // type => 'maal' | 'jama', id present when editing
   const navigate = useNavigate();
   const isEditing = Boolean(id);
-
-  if (type !== 'maal' && type !== 'jama') {
-    navigate(-1);
-    return null;
-  }
 
   const [formData, setFormData] = useState({
     date: '',
@@ -24,7 +20,6 @@ const AddSupplierAccountEntry = () => {
     remark: '',
   });
   const [errors, setErrors] = useState({});
-  const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [recordId, setRecordId] = useState(id);
   const [loading, setLoading] = useState(false);
@@ -144,7 +139,7 @@ const AddSupplierAccountEntry = () => {
       toast.success(isEditing ? 'Entry updated successfully' : 'Entry added successfully');
       savedRef.current = true;
       navigate(`/accounts/suppliers/${slug}`);
-    } catch (err) {
+    } catch {
       toast.error('An error occurred while saving. Please try again.');
       // Keep data, do NOT navigate
     } finally {
@@ -158,7 +153,7 @@ const AddSupplierAccountEntry = () => {
     setDeleting(true);
     try {
       const channelDel = type === 'maal' ? 'suppliersMaal:delete' : 'supplierTransactions:delete';
-      const result = await window.api.invoke(channelDel, recordId);
+      const result = await window.api.invoke(channelDel, { id: recordId, supplier_id: slug });
 
       // Explicit success check
       if (!result || result.error || result.success === false) {
@@ -169,8 +164,9 @@ const AddSupplierAccountEntry = () => {
       // Only on confirmed success
       toast.success('Entry deleted successfully');
       setShowDeleteModal(false);
+      savedRef.current = true;   // the unsaved-changes guard must not block the navigation that follows a confirmed delete
       navigate(`/accounts/suppliers/${slug}`);
-    } catch (err) {
+    } catch {
       toast.error('An error occurred while deleting. Please try again.');
       // Keep UI state, do NOT navigate
     } finally {
@@ -209,9 +205,9 @@ const AddSupplierAccountEntry = () => {
           <form onSubmit={handleSubmit} className="p-8 md:p-10 space-y-8">
             {/* Header Info */}
             <div className="mb-2 border-b border-[#ECEEF0] pb-6">
-              <p className="text-[10px] font-bold uppercase text-[#434655] tracking-widest mb-1">Transaction Category</p>
+              <p className="text-[10px] font-semibold uppercase text-[#434655] tracking-widest mb-1">Transaction Category</p>
               <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-black text-[#191C1E] tracking-tight">{categoryLabel}</h2>
+                <h2 className="text-2xl font-bold text-[#191C1E] tracking-tight">{categoryLabel}</h2>
                 <span className="px-3 py-1 bg-[#004AC6]/10 text-[#004AC6] text-xs font-bold rounded-full">
                   {isEditing ? 'Edit Voucher' : 'New Voucher'}
                 </span>
@@ -222,11 +218,10 @@ const AddSupplierAccountEntry = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Date */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addsupplie-date" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Date <span className="text-[#BA1A1A]">*</span>
                 </label>
-                <input
-                  type="date"
+                <DateInput id="addsupplie-date"
                   name="date"
                   value={formData.date}
                   onChange={(e) => setFormData({ ...formData, date: e.target.value })}
@@ -238,10 +233,10 @@ const AddSupplierAccountEntry = () => {
               {/* Transaction Type (Jama) or Invoice Number (Maal) */}
               {isMaal ? (
                 <div className="space-y-2">
-                  <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                  <label htmlFor="addsupplie-invoice-number" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                     Invoice Number <span className="text-[#BA1A1A]">*</span>
                   </label>
-                  <input
+                  <input id="addsupplie-invoice-number"
                     type="text"
                     name="invoiceNumber"
                     value={formData.invoiceNumber}
@@ -254,10 +249,10 @@ const AddSupplierAccountEntry = () => {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                  <label htmlFor="addsupplie-transaction-type" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                     Transaction Type <span className="text-[#BA1A1A]">*</span>
                   </label>
-                  <SelectDropdown
+                  <SelectDropdown id="addsupplie-transaction-type"
                     name="txnType"
                     value={formData.txnType}
                     onChange={(e) => setFormData({ ...formData, txnType: e.target.value })}
@@ -270,17 +265,17 @@ const AddSupplierAccountEntry = () => {
 
               {/* Amount */}
               <div className="md:col-span-2 space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider ml-1">
+                <label htmlFor="addsupplie-amount" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider ml-1">
                   Amount (₹) <span className="text-[#BA1A1A]">*</span>
                 </label>
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#434655] font-bold">₹</span>
-                  <input
+                  <input id="addsupplie-amount"
                     type="number"
                     name="amount"
                     value={formData.amount}
                     onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                    className={`w-full bg-[#F2F4F6] border-none rounded-lg pl-8 pr-4 py-4 text-2xl font-black text-[#004AC6] focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none placeholder:text-[#C3C6D7] ${errors.amount ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
+                    className={`w-full bg-[#F2F4F6] border-none rounded-lg pl-8 pr-4 py-4 text-2xl font-bold text-[#004AC6] focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none placeholder:text-[#C3C6D7] ${errors.amount ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
                     placeholder="0.00"
                   />
                 </div>
@@ -289,10 +284,10 @@ const AddSupplierAccountEntry = () => {
 
               {/* Remark */}
               <div className="md:col-span-2 space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider ml-1">
+                <label htmlFor="addsupplie-remark" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider ml-1">
                   Remark
                 </label>
-                <textarea
+                <textarea id="addsupplie-remark"
                   name="remark"
                   value={formData.remark}
                   onChange={(e) => setFormData({ ...formData, remark: e.target.value })}
@@ -335,15 +330,15 @@ const AddSupplierAccountEntry = () => {
 
       {/* ─── Delete Confirmation — Stitch Glass Overlay ─── */}
       {showDeleteModal && (
-        <div
+        <div role="presentation"
           className="fixed inset-0 z-[100] flex items-center justify-center p-4"
           style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
         >
-          <div className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 text-center">
+          <div role="dialog" aria-modal="true" aria-labelledby="dialog-title-1" tabIndex={-1} className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 text-center outline-none">
             <div className="w-16 h-16 bg-red-100/50 rounded-full flex items-center justify-center mx-auto mb-6">
               <Trash2 size={28} className="text-[#DC2626]" />
             </div>
-            <h3 className="text-lg font-bold text-[#0F172A] mb-2">Delete Entry?</h3>
+            <h3 id="dialog-title-1" className="text-lg font-bold text-[#0F172A] mb-2">Delete Entry?</h3>
             <p className="text-sm text-[#434655] mb-8 px-4">
               This action cannot be undone. This {entryLabel.toLowerCase()} entry will be permanently removed.
             </p>
@@ -370,4 +365,14 @@ const AddSupplierAccountEntry = () => {
   );
 };
 
+// An unknown entry type goes back one page. The check lives HERE so the form component below never returns before its hooks.
+const AddSupplierAccountEntry = () => {
+  const { type } = useParams();
+  const navigate = useNavigate();
+  const valid = type === 'maal' || type === 'jama';
+  useEffect(() => { if (!valid) navigate(-1); }, [valid, navigate]);
+  return valid ? <AddSupplierAccountEntryForm /> : null;
+};
+
 export default AddSupplierAccountEntry;
+

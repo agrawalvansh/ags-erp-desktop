@@ -42,20 +42,16 @@ export default function DeleteConfirmModal({
   if (!isOpen) return null
 
   return (
-    <div
+    <div role="presentation"
       className="fixed inset-0 flex items-center justify-center z-[100]"
       style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}
-      onClick={onCancel}
-      aria-modal="true"
-      role="dialog"
-      aria-labelledby="delete-modal-title"
+      onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}
     >
-      <div
+      <div role="dialog" aria-modal="true" aria-labelledby="delete-modal-title"
         ref={modalRef}
         tabIndex={-1}
         className="bg-white rounded-2xl shadow-2xl p-8 max-w-sm w-full mx-4 outline-none"
         style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.12)' }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Icon */}
         <div className="flex justify-center mb-5">

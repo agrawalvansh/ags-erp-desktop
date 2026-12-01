@@ -57,9 +57,11 @@ export default function ShortcutsModal({ isOpen, onClose }) {
 
   return (
     <div
+      role="presentation"
       className="fixed inset-0 flex items-center justify-center z-[100] print:hidden"
       style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onKeyDown={handleKeyDown}
     >
       <div
         ref={modalRef}
@@ -68,7 +70,6 @@ export default function ShortcutsModal({ isOpen, onClose }) {
         aria-modal="true"
         aria-labelledby="shortcuts-title"
         className="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 outline-none overflow-hidden"
-        onKeyDown={handleKeyDown}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E8F0]">
@@ -91,7 +92,7 @@ export default function ShortcutsModal({ isOpen, onClose }) {
         <div className="px-6 py-5 space-y-6 max-h-[60vh] overflow-y-auto scrollbar-thin">
           {SHORTCUT_GROUPS.map((group) => (
             <div key={group.title}>
-              <h3 className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider mb-3">
+              <h3 className="text-[10px] font-semibold text-[#64748B] uppercase tracking-wider mb-3">
                 {group.title}
               </h3>
               <div className="space-y-1.5">

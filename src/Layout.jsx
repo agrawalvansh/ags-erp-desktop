@@ -5,6 +5,7 @@ import NavBar from './pages/NavBar';
 import { Toaster, toast } from 'react-hot-toast';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import ShortcutsModal from './components/ShortcutsModal';
+import { installDialogFocusManager } from './utils/dialogFocus';
 
 function ScrollToTop() {
     const location = useLocation();
@@ -20,6 +21,9 @@ function ScrollToTop() {
 function Layout() {
     const { isAuthenticated } = useAuth();
     const { showShortcutsModal, setShowShortcutsModal } = useGlobalShortcuts();
+
+    // Keyboard focus for every modal dialog in the app: moves in, stays inside, returns to the opener
+    useEffect(() => installDialogFocusManager(), []);
 
     // Global listener for Marathi batch transliteration events
     useEffect(() => {

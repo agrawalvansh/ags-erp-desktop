@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Notification, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, dialog, Menu, shell } = require('electron');
 const path = require('path');
 
 // ─── Init SQLite (shared) ───────────────────────────────
@@ -258,7 +258,8 @@ function runOverdueRefresh() {
       FROM customer_jama_account
       GROUP BY linked_invoice_id
     ) j ON j.linked_invoice_id = i.invoice_id
-    WHERE i.status IN ('awaiting_payment', 'partially_paid')
+    WHERE i.status = 'awaiting_payment'          -- same rule as computeInvoiceStatus: only an invoice with NO payment can be overdue
+      AND COALESCE(j.total_paid, 0) = 0
       AND c.reminder_enabled = 1
       AND i.payment_due_days > 0
       AND date('now', 'localtime') > date(i.invoice_date, '+' || i.payment_due_days || ' days')
@@ -339,10 +340,16 @@ async function runBatchTransliteration(win) {
     ).all();
     if (missing.length === 0) return 0;
 
-    // Notify renderer that batch transliteration is starting
-    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
-      win.webContents.send('marathi:batchStart', { total: missing.length });
-    }
+    // The renderer popup ("Generating Marathi script…") is only shown once the first product has really
+    // been transliterated. Offline / blocked network => nothing is shown (no flash on every launch).
+    let startedNotified = false;
+    const notifyStart = () => {
+      if (startedNotified) return;
+      startedNotified = true;
+      if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+        win.webContents.send('marathi:batchStart', { total: missing.length });
+      }
+    };
 
     // Word-by-word transliteration using Google Input Tools
     async function transliterateWord(word) {
@@ -377,11 +384,12 @@ async function runBatchTransliteration(win) {
         const marathiName = transliterated.join(' ');
         db.prepare("UPDATE products SET marathi_name = ?, marathi_status = 'transliterated' WHERE code = ?").run(marathiName, prod.code);
         translated++;
+        notifyStart();
         await new Promise(r => setTimeout(r, 100));
       } catch (e) {
         // If network fails, stop the batch early — will retry on next interval
         if (e.message === 'Network unreachable') {
-          console.warn(`[Marathi] Network unreachable — stopping batch. ${translated}/${missing.length} done, will retry later.`);
+          console.warn(`[Marathi] Network unreachable - stopping batch. ${translated}/${missing.length} done, will retry later.`);
           networkFailed = true;
           break;
         }
@@ -389,12 +397,12 @@ async function runBatchTransliteration(win) {
       }
     }
 
-    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+    if (startedNotified && win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
       win.webContents.send('marathi:batchComplete', { translated, total: missing.length, partial: networkFailed });
     }
 
     if (networkFailed) {
-      console.log(`[Marathi] ${missing.length - translated} product(s) still missing — will retry on next hourly check`);
+      console.log(`[Marathi] ${missing.length - translated} product(s) still missing - will retry on next hourly check`);
     }
 
     return translated;
@@ -419,12 +427,62 @@ const NodePdfPrinter = require('node-pdf-printer');
 const fs = require('fs');
 const os = require('os');
 
+// List the installed printers for the print dialogs (Invoice, Quick Sale, Orders, Ledger, Price List).
+// Electron's own list answers in ~10 ms. The old way (node-pdf-printer -> cmd -> cscript prnmngr.vbs) took
+// 1.3-2 s on a quiet machine, 5-8 s when antivirus/endpoint software scans the script, and fails outright
+// on Windows 11 24H2 builds without that script — so it is kept only as a fallback.
 ipcMain.handle('print:listPrinters', async () => {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const list = await mainWindow.webContents.getPrintersAsync();
+      const def = list.find((p) => p.isDefault && p.name);
+      return { success: true, printers: list.map((p) => p.name).filter(Boolean), defaultPrinter: def ? def.name : '' };
+    }
+  } catch (err) {
+    console.warn('[print:listPrinters] Electron printer list failed, using fallback:', err.message);
+  }
   try {
     const printers = await NodePdfPrinter.listPrinter('en-US');
     return { success: true, printers };
   } catch (err) {
     return { success: false, error: err.message, printers: [] };
+  }
+});
+
+// Save a generated PDF through a native "Save as" dialog and report what really happened:
+//   { success:true, filePath } | { success:false, canceled:true } | { success:false, error }
+ipcMain.handle('print:savePdf', async (_event, { pdfBase64, fileName } = {}) => {
+  try {
+    if (!pdfBase64) return { success: false, error: 'No PDF data provided' };
+    const safeName = path.basename(String(fileName || 'document')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+    const options = {
+      title: 'Save PDF',
+      defaultPath: path.join(app.getPath('downloads'), `${safeName}.pdf`),
+      filters: [{ name: 'PDF document', extensions: ['pdf'] }],
+    };
+    const hasWindow = mainWindow && !mainWindow.isDestroyed();
+    const { canceled, filePath } = hasWindow
+      ? await dialog.showSaveDialog(mainWindow, options)
+      : await dialog.showSaveDialog(options);
+    if (canceled || !filePath) return { success: false, canceled: true };
+    await fs.promises.writeFile(filePath, Buffer.from(pdfBase64, 'base64'));
+    return { success: true, filePath };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// Show a saved PDF in Explorer with the file selected (the "Show in folder" button of the saved-PDF message).
+// Only an existing absolute .pdf path is accepted; the file is revealed, never opened or run.
+ipcMain.handle('print:showInFolder', async (_event, { filePath } = {}) => {
+  try {
+    const p = String(filePath || '');
+    if (!path.isAbsolute(p) || path.extname(p).toLowerCase() !== '.pdf') return { success: false, error: 'Invalid file path' };
+    if (!fs.existsSync(p)) return { success: false, error: 'The file is no longer there (moved or deleted)' };
+    shell.showItemInFolder(p);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
   }
 });
 
@@ -434,7 +492,9 @@ ipcMain.handle('print:pdf', async (_event, { pdfBase64, printerName, fileName })
 
     // Write PDF to temp file (async to avoid blocking UI)
     const tempDir = os.tmpdir();
-    const tempFile = path.join(tempDir, (fileName || 'invoice') + '.pdf');
+    // only a plain file name is accepted: "..\\x" or "C:\\x" can not write outside the temp folder
+    const safeName = path.basename(String(fileName || 'invoice')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'invoice';
+    const tempFile = path.join(tempDir, safeName + '.pdf');
     const buffer = Buffer.from(pdfBase64, 'base64');
     await fs.promises.writeFile(tempFile, buffer);
 

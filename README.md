@@ -10,7 +10,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-2.5.2-blue.svg)](package.json)
+[![Version](https://img.shields.io/badge/Version-2.7.0-blue.svg)](package.json)
 
 A production-grade, cross-platform desktop ERP application built for a real-world retail business. Manages **products, GST-ready invoices, customer/supplier accounts, purchase & sales orders, and double-entry ledgers**   all running 100% offline with zero recurring costs.
 
@@ -26,7 +26,7 @@ A production-grade, cross-platform desktop ERP application built for a real-worl
 
 | Module | What it does |
 |--------|-------------|
-| **Invoice Engine** | GST-ready invoices with auto-ID generation, ID recycling, multi-payment tracking, overdue detection, and payment status lifecycle management |
+| **Invoice Engine** | GST-ready invoices with auto-ID generation, multi-payment tracking, overdue detection, and payment status lifecycle management |
 | **Product Catalog** | Full CRUD with soft-delete, code auto-generation, cost-price visibility toggle, Marathi transliteration, and catalog PDF export |
 | **Quick Sales (POS)** | Lightweight point-of-sale flow for ad-hoc transactions without customer assignment |
 | **Customer & Supplier Accounts** | Double-entry Maal (credit) / Jama (debit) ledgers with running balances, linked entry protection, and PDF statements |
@@ -137,7 +137,7 @@ erDiagram
     invoices ||--o{ customer_jama_account : "linked to"
 
     invoices {
-        TEXT invoice_id PK "E-N (with ID recycling)"
+        TEXT invoice_id PK "E-N"
         TEXT customer_id FK
         TEXT invoice_date "NOT NULL"
         TEXT remark
@@ -168,7 +168,7 @@ erDiagram
     }
 
     quick_sales {
-        TEXT qs_id PK "QS-N (with ID recycling)"
+        TEXT qs_id PK "QS-N"
         TEXT qs_date "NOT NULL"
         REAL total "Auto-calculated"
         TEXT remark
@@ -197,7 +197,7 @@ erDiagram
     supplier_orders ||--|{ supplier_order_items : "contains"
 
     customer_orders {
-        TEXT order_id PK "O-C-N (with ID recycling)"
+        TEXT order_id PK "O-C-N"
         TEXT customer_id FK
         TEXT order_date "NOT NULL"
         TEXT remark
@@ -217,7 +217,7 @@ erDiagram
     }
 
     supplier_orders {
-        TEXT order_id PK "O-S-N (with ID recycling)"
+        TEXT order_id PK "O-S-N"
         TEXT supplier_id FK
         TEXT order_date "NOT NULL"
         TEXT remark
@@ -360,9 +360,9 @@ flowchart LR
 |----------|------:|-----------|
 | **Authentication & Security** | 7 | Login, session persistence, auth guards, show/hide password |
 | **Navigation & Layout** | 14 | Sidebar with dropdown sections, toast system, notification badge, error boundary, code splitting |
-| **Invoice Module** | 46 | Auto-ID with recycling, multi-payment history, status tracking, overdue detection, weight calculator, Marathi print toggle, PDF download, unsaved changes detection |
+| **Invoice Module** | 46 | Auto-ID, multi-payment history, status tracking, overdue detection, weight calculator, Marathi print toggle, PDF download, unsaved changes detection |
 | **Product Catalog** | 18 | Search, sort, soft-delete, cost-price toggle, inline edit, Marathi column, catalog PDF |
-| **Quick Sales (POS)** | 18 | Simplified sale flow, QS-ID recycling, weight calculator, print/PDF |
+| **Quick Sales (POS)** | 18 | Simplified sale flow, weight calculator, print/PDF |
 | **Customer Accounts** | 29 | Maal/Jama ledger, linked entry protection, cascade delete, payment reminders, invoice status badges, link payment to invoice |
 | **Supplier Accounts** | 18 | Mirror of customer accounts for purchase-side |
 | **Customer Orders** | 20 | Status tracking, advance payments, per-item remarks, print/PDF |
@@ -406,7 +406,12 @@ ags-erp-desktop/
 ├── preload.js                 # Context bridge   whitelisted window.api
 ├── db.js                      # Schema creation, migrations, validation, backup
 ├── ipcHandlers.js             # ~50 IPC channel handlers (CRUD for every module)
-├── erpApi.js                  # Shared API helpers
+├── shared/                    # Plain-JS modules used by BOTH the app and the data migrations
+│   ├── invoiceTotals.js       # Money rules + the ONE invoice-status rule
+│   ├── wholeRupeeMigration.js, prodAlignment.js, settleInvoices.js, settleApproved.js   # data migrations v4–v6
+│   └── ledgerGuards.js        # DB triggers, re-created at every start
+├── scripts/                   # Read-only readiness report, one-off settle script
+├── tests/                     # unit/ (node --test) and integration/ (inside Electron)
 │
 ├── src/                       # React Application
 │   ├── App.jsx                # Router configuration + lazy loading
@@ -434,8 +439,12 @@ ags-erp-desktop/
 ├── docs/                      # Technical documentation
 │   ├── features.md            # Complete 200+ feature catalog
 │   ├── design.md              # Design system reference
-│   ├── migrations.md          # Database migration guide
-│   └── testing.md             # Test documentation
+│   ├── migrations.md          # Migration guide + the 2.7.0 data migrations
+│   ├── testing.md             # Automated tests, tools, manual plan
+│   ├── To-Do.md               # The one backlog (what is still to implement)
+│   ├── RELEASE_NOTES_2.7.0.md # What changed in 2.7.0 and how to upgrade
+│   ├── code_review_*.md       # Production-readiness audit and its status
+│   └── USER_GUIDE.md          # End-user guide
 │
 ├── icons/                     # Application icons (Windows .ico, macOS .png)
 ├── package.json               # Dependencies, scripts, electron-builder config
@@ -504,6 +513,11 @@ The installer is output to the `release/` directory.
 | `npm run build:mac` | Build macOS `.dmg` (run on Mac only) |
 | `npm run build-react` | Vite production build only (no Electron packaging) |
 | `npm run start` | Launch Electron against pre-built `dist/` |
+| `npm test` | Unit tests (plain Node) |
+| `npm run test:integration:*` | Integration tests inside Electron (see [`docs/testing.md`](docs/testing.md)) |
+| `npm run lint:a11y` / `npm run lint` | Accessibility lint / general lint |
+| `npm run report:prod-readiness` | Read-only report that judges a database migration (0 FAIL required) |
+| `npm run settle:invoices` | One-off: mark approved settled accounts\' invoices as paid (dry run by default) |
 
 ---
 
@@ -533,7 +547,7 @@ sequenceDiagram
 | `products:getAll` | List all active products (excludes soft-deleted) |
 | `products:create` | Create product + auto-transliterate to Marathi |
 | `invoices:create` | Create invoice + line items + auto Maal entry + optional Jama |
-| `invoices:getNextId` | Next available ID (checks recycled pool first) |
+| `invoices:getNextId` | Next document number (counter + 1) |
 | `customers:maalGet` | Fetch single Maal entry for editing |
 | `customers:txnCreate` | Record a Jama payment (with optional invoice linking) |
 | `customers:txnDelete` | Delete Jama entry (blocked if linked to invoice/order) |
@@ -554,7 +568,7 @@ flowchart TD
     B --> C["Create core tables<br/>(CREATE TABLE IF NOT EXISTS)"]
     C --> D["Read schema_version"]
     D --> E{"Pending<br/>migrations?"}
-    E -->|Yes| F["Create backup<br/>erp.db.backup-YYYY-MM-DD"]
+    E -->|Yes| F["Create backup<br/>erp.db.backup-vN-time"]
     F --> G["Run migrations<br/>in sequence"]
     G --> H["Validate schema<br/>against EXPECTED_SCHEMA"]
     E -->|No| H
@@ -573,11 +587,14 @@ flowchart TD
 |---------|---------------|
 | **Foreign Key Enforcement** | `PRAGMA foreign_keys = ON` on every connection |
 | **Transaction Safety** | All multi-table writes wrapped in `BEGIN/COMMIT` |
-| **Pre-migration Backup** | Automatic `erp.db.backup-{date}` before schema changes |
+| **Pre-migration Backup** | A copy `erp.db.backup-vN-<time>` before every migration step |
 | **Schema Validation** | Post-migration check verifies every table and column |
 | **Linked Entry Guards** | Invoice/order-linked ledger entries are immutable |
 | **Soft Delete** | Products use `is_deleted` flag to preserve FK references |
-| **ID Recycling** | Deleted invoice/order/QS IDs are pooled and reused |
+| **Document Counters** | Counters never fall behind the highest existing number; a number is never reused |
+| **Self-checked Data Migrations** | Every data migration runs in one transaction, verifies its own result and rolls back on any difference (v2–v6, see `docs/migrations.md`) |
+| **Ledger Identity** | A ledger entry is found by its row id (or invoice number **and** customer), never by number alone; DB triggers refuse a ledger number that belongs to another customer's invoice |
+| **One Status Rule** | Invoice status comes from the linked payments through a single function used by the app and the migrations |
 | **Idempotent Notifications** | `reminder_key` UNIQUE constraint prevents duplicate alerts |
 
 ---
@@ -588,9 +605,12 @@ flowchart TD
 |----------|------------|
 | [`docs/features.md`](docs/features.md) | Complete 200+ feature catalog organized by module |
 | [`docs/design.md`](docs/design.md) | Design system reference   colours, typography, components |
-| [`docs/migrations.md`](docs/migrations.md) | Database migration architecture and authoring guide |
-| [`docs/testing.md`](docs/testing.md) | Test documentation and quality assurance |
+| [`docs/migrations.md`](docs/migrations.md) | Database migration architecture, authoring rules and the 2.7.0 data migrations |
+| [`docs/testing.md`](docs/testing.md) | Automated tests, tools and the manual test plan |
 | [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | End-user guide |
+| [`docs/To-Do.md`](docs/To-Do.md) | The one backlog — everything still to implement |
+| [`docs/RELEASE_NOTES_2.7.0.md`](docs/RELEASE_NOTES_2.7.0.md) | What changed in 2.7.0 and how to upgrade safely |
+| [`docs/code_review_findings.md`](docs/code_review_findings.md) | Production-readiness audit with the status of every finding |
 
 ---
 
@@ -599,8 +619,10 @@ flowchart TD
 1. Fork the repository and create a feature branch.
 2. Follow the [design system](docs/design.md) for UI changes.
 3. Add a versioned migration in `db.js` for any schema changes (see [`docs/migrations.md`](docs/migrations.md)).
-4. Commit with [conventional messages](https://www.conventionalcommits.org/).
-5. Open a Pull Request improvements welcome!
+   A migration that changes **data** follows the rules in that guide (own backup, self-check, tests, readiness report).
+4. Run `npm test` and the integration tests before opening a PR (see [`docs/testing.md`](docs/testing.md)).
+5. Commit with [conventional messages](https://www.conventionalcommits.org/).
+6. Open a Pull Request improvements welcome!
 
 ---
 

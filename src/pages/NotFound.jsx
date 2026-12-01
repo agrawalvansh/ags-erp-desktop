@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Search, Home } from 'lucide-react';
+import { ArrowRight, Home } from 'lucide-react';
 
 /**
  * 404 Not Found page – Stitch design system
@@ -30,7 +30,7 @@ const NotFound = () => (
         <div className="relative mb-8">
           <div className="absolute inset-0 bg-[#004AC6]/5 rounded-full blur-3xl scale-150"></div>
           <span
-            className="relative text-8xl md:text-9xl font-extrabold tracking-tighter leading-none bg-clip-text text-transparent"
+            className="relative text-8xl md:text-9xl font-bold tracking-tighter leading-none bg-clip-text text-transparent"
             style={{ backgroundImage: 'linear-gradient(135deg, #004AC6 0%, #2563EB 100%)' }}
           >
             404

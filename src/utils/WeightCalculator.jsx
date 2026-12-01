@@ -130,9 +130,9 @@ const WeightCalculator = ({ isOpen, onClose, onComplete, initialValue }) => {
       <div className="flex items-center justify-between px-4 py-2.5 bg-[#F2F4F6]/70 border-b border-[#C3C6D7]/10">
         <div className="flex items-center gap-2">
           <Calculator size={13} className="text-[#004AC6]" />
-          <span className="text-[11px] font-bold text-[#191C1E] uppercase tracking-wider">Weight Calculator</span>
+          <span className="text-[11px] font-semibold text-[#191C1E] uppercase tracking-wider">Weight Calculator</span>
         </div>
-        <button
+        <button aria-label="Close calculator"
           onClick={onClose}
           className="p-1 rounded-full hover:bg-[#E6E8EA] transition-colors cursor-pointer"
         >
@@ -143,7 +143,7 @@ const WeightCalculator = ({ isOpen, onClose, onComplete, initialValue }) => {
       {/* Input row: input + [+] [−] side by side */}
       <div className="px-3 pt-3 pb-2">
         <div className="flex gap-1.5">
-          <input
+          <input aria-label="Weight"
             ref={inputRef}
             type="text"
             inputMode="decimal"
@@ -154,7 +154,7 @@ const WeightCalculator = ({ isOpen, onClose, onComplete, initialValue }) => {
             className="flex-1 min-w-0 py-2 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none"
           />
           {/* Add button */}
-          <button
+          <button aria-label="Add weight"
             onClick={handleAddEntry}
             className="flex-shrink-0 w-9 h-9 bg-[#004AC6] text-white rounded-lg hover:bg-[#003EA8] active:scale-95 transition-all cursor-pointer flex items-center justify-center"
             title="Add weight (Enter)"
@@ -162,7 +162,7 @@ const WeightCalculator = ({ isOpen, onClose, onComplete, initialValue }) => {
             <Plus size={15} />
           </button>
           {/* Subtract button */}
-          <button
+          <button aria-label="Subtract weight"
             onClick={handleSubtractEntry}
             className="flex-shrink-0 w-9 h-9 bg-[#DC2626] text-white rounded-lg hover:bg-[#B91C1C] active:scale-95 transition-all cursor-pointer flex items-center justify-center"
             title="Subtract weight (Shift+Enter)"
@@ -209,7 +209,7 @@ const WeightCalculator = ({ isOpen, onClose, onComplete, initialValue }) => {
                     {Math.abs(val)}
                   </span>
                 </div>
-                <button
+                <button aria-label={`Remove weight entry ${idx + 1}`}
                   onClick={() => handleRemoveEntry(idx)}
                   className="p-1 rounded-full opacity-0 group-hover:opacity-100 hover:bg-red-50 text-[#434655] hover:text-red-600 transition-all cursor-pointer"
                 >
@@ -225,8 +225,8 @@ const WeightCalculator = ({ isOpen, onClose, onComplete, initialValue }) => {
       <div className="px-3 py-2.5 border-t border-[#C3C6D7]/10 bg-[#F2F4F6]/30">
         {/* Total */}
         <div className="flex items-center justify-between mb-2.5">
-          <span className="text-[10px] font-bold text-[#434655] uppercase tracking-wider">Total</span>
-          <span className={`text-base font-black tabular-nums ${total < 0 ? 'text-[#DC2626]' : 'text-[#004AC6]'}`}>
+          <span className="text-[10px] font-semibold text-[#434655] uppercase tracking-wider">Total</span>
+          <span className={`text-base font-bold tabular-nums ${total < 0 ? 'text-[#DC2626]' : 'text-[#004AC6]'}`}>
             {total.toFixed(3)}
           </span>
         </div>

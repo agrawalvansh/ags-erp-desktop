@@ -6,6 +6,25 @@
 // Each handler returns either `{ success: true, ... }` or `{ error: "msg" }`.
 // -------------------------------------------------------------------
 
+const { calcInvoiceTotals, validateInvoiceMoney, rateProblem, toMilli, computeInvoiceStatus } = require('./shared/invoiceTotals');
+
+// Orders (customer + supplier): never save a zero/negative/non-numeric quantity, rate or advance.
+// (Rates may carry up to 2 decimals — CHG-027; advances are whole rupees on the screens; quantity keeps up to 3 decimals.)
+function validateOrderMoney(items, rateKey, paymentAmount) {
+  for (let i = 0; i < items.length; i++) {
+    const n = i + 1;
+    const q = items[i] && items[i].quantity;
+    if (q === '' || q == null || !Number.isFinite(Number(q)) || Number(q) <= 0) return `Item ${n}: quantity must be a number greater than 0`;
+    const r = items[i][rateKey];
+    if (r !== '' && r != null && (!Number.isFinite(Number(r)) || Number(r) < 0)) return `Item ${n}: rate must be a number, never negative`;
+    if (rateProblem(r)) return `Item ${n}: rate ${rateProblem(r)}`;
+  }
+  if (paymentAmount !== '' && paymentAmount != null && (!Number.isFinite(Number(paymentAmount)) || Number(paymentAmount) < 0)) {
+    return 'Payment amount must be a number, never negative';
+  }
+  return null;
+}
+
 module.exports = function registerIpcHandlers(ipcMain, db) {
   if (!ipcMain || !db) throw new Error('ipcHandlers: ipcMain & db are required');
 
@@ -45,28 +64,14 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       WHERE linked_invoice_id = ?
     `).get(invoice_id)
 
-    let status
-
-    if (invoice.grand_total === 0) {
-      status = 'paid'
-    } else if (total_paid >= invoice.grand_total) {
-      status = 'paid'
-    } else if (total_paid > 0) {
-      status = 'partially_paid'
-    } else if (
-      invoice.reminder_enabled === 1 &&
-      invoice.payment_due_days > 0
-    ) {
-      const invoiceDate = new Date(invoice.invoice_date)
-      const dueDate = new Date(invoiceDate)
-      dueDate.setDate(dueDate.getDate() + invoice.payment_due_days)
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-      dueDate.setHours(0, 0, 0, 0)
-      status = today > dueDate ? 'overdue' : 'awaiting_payment'
-    } else {
-      status = 'awaiting_payment'
-    }
+    // CHG-029: the ONE status rule, shared with the migrations (shared/invoiceTotals.js)
+    const status = computeInvoiceStatus({
+      grandTotal: invoice.grand_total,
+      totalPaid: total_paid,
+      reminderEnabled: invoice.reminder_enabled === 1,
+      paymentDueDays: invoice.payment_due_days,
+      invoiceDate: invoice.invoice_date,
+    })
 
     db.prepare('UPDATE invoices SET status = ? WHERE invoice_id = ?')
       .run(status, invoice_id)
@@ -96,13 +101,20 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     } else if (invoice.old_status === 'overdue' && status !== 'overdue') {
       // Clear notification when no longer overdue
       db.prepare('DELETE FROM notifications WHERE reminder_key = ?').run(reminderKey)
+    } else if (status === 'overdue') {
+      // Still overdue: the invoice may have moved to another customer or changed its total — keep the notice in step
+      const pendingAmount = invoice.grand_total - total_paid
+      db.prepare(`UPDATE notifications SET account_id = ?, account_name = ?, pending_amount = ?, message = ? WHERE reminder_key = ?`)
+        .run(invoice.customer_id, invoice.customer_name, pendingAmount,
+          `Invoice ${invoice_id} for ${invoice.customer_name}: ₹${pendingAmount.toLocaleString('en-IN')} overdue`, reminderKey)
     }
 
     // Clear the daily-scan notification for this invoice's maal entry when paid
     if (status === 'paid') {
+      // CHG-026: an invoice's ledger row = (this invoice number AND this invoice's customer)
       const maalEntry = db.prepare(
-        'SELECT id FROM customer_maal_account WHERE maal_invoice_no = ?'
-      ).get(invoice_id)
+        'SELECT id FROM customer_maal_account WHERE maal_invoice_no = ? AND customer_id = ?'
+      ).get(invoice_id, invoice.customer_id)
       if (maalEntry) {
         db.prepare('DELETE FROM notifications WHERE reminder_key = ?')
           .run(`customer:maal:${maalEntry.id}`)
@@ -116,25 +128,30 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   // -----------------------
   // Products CRUD
   // -----------------------
-  ipcMain.handle('products:getAll', wrap((payload = {}) => {
-    const { page, limit, search, sortBy, sortDir } = payload;
-    let query = 'SELECT * FROM products WHERE (is_deleted = 0 OR is_deleted IS NULL)';
-    let countQuery = 'SELECT COUNT(*) as count FROM products WHERE (is_deleted = 0 OR is_deleted IS NULL)';
+  // WHERE / ORDER BY shared by products:getAll (page rows) and products:locate (which page is a
+  // product on) — they MUST stay identical or the two disagree. `code` is the tie-break so rows with
+  // equal sort values keep a fixed order (no row repeated/skipped between pages).
+  const PRODUCT_SORT_COLUMNS = ['code', 'name', 'size', 'packing_type', 'cost_price', 'selling_price', 'updated_at', 'marathi_name', 'marathi_status'];
+  function productsQueryParts({ search, sortBy, sortDir }) {
+    let where = '(is_deleted = 0 OR is_deleted IS NULL)';
     const params = [];
-    
     if (search) {
-      query += ' AND (name LIKE ? OR code LIKE ?)';
-      countQuery += ' AND (name LIKE ? OR code LIKE ?)';
+      where += ' AND (name LIKE ? OR code LIKE ?)';
       params.push(`%${search}%`, `%${search}%`);
     }
-
-    if (sortBy) {
-      const allowedSortColumns = ['code', 'name', 'size', 'packing_type', 'cost_price', 'selling_price', 'updated_at', 'marathi_name', 'marathi_status'];
-      if (allowedSortColumns.includes(sortBy)) {
-        const dir = String(sortDir).toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
-        query += ` ORDER BY ${sortBy} ${dir}`;
-      }
+    let orderBy = '';
+    if (sortBy && PRODUCT_SORT_COLUMNS.includes(sortBy)) {
+      const dir = String(sortDir).toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+      orderBy = ` ORDER BY ${sortBy} ${dir}, code ASC`;
     }
+    return { where, params, orderBy };
+  }
+
+  ipcMain.handle('products:getAll', wrap((payload = {}) => {
+    const { page, limit, search, sortBy, sortDir } = payload;
+    const { where, params, orderBy } = productsQueryParts({ search, sortBy, sortDir });
+    let query = `SELECT * FROM products WHERE ${where}${orderBy}`;
+    const countQuery = `SELECT COUNT(*) as count FROM products WHERE ${where}`;
 
     if (limit) {
       const offset = (page ? Math.max(page - 1, 0) : 0) * limit;
@@ -147,6 +164,18 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     // Legacy unpaginated array response
     const rows = db.prepare(query).all(...params);
     return rows.map(r => ({ ...r }));
+  }));
+
+  // Which page of the (searched/sorted) product list holds `code`? Used to jump back to an edited row.
+  ipcMain.handle('products:locate', wrap((payload = {}) => {
+    const { code, limit, search, sortBy, sortDir } = payload;
+    if (!code) return { error: 'Product code is required' };
+    const { where, params, orderBy } = productsQueryParts({ search, sortBy, sortDir });
+    const codes = db.prepare(`SELECT code FROM products WHERE ${where}${orderBy}`).all(...params).map((r) => r.code);
+    const index = codes.indexOf(code);
+    if (index < 0) return { found: false, total: codes.length };
+    const size = Number(limit) > 0 ? Number(limit) : Math.max(codes.length, 1);
+    return { found: true, index, page: Math.floor(index / size) + 1, total: codes.length };
   }));
 
   // Google Input Tools transliteration helper (English script → Devanagari script)
@@ -207,9 +236,17 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     }
   }
 
+  // CHG-027: product prices are rates — up to 2 decimals, never negative (empty cost price = not set)
+  const productPriceError = ({ cost_price, selling_price }) => {
+    const c = rateProblem(cost_price); if (c) return `Cost price ${c}`;
+    const s = rateProblem(selling_price); if (s) return `Selling price ${s}`;
+    return null;
+  };
+
   ipcMain.handle('products:create', wrap(async (prod) => {
     const { code, name, size, packing_type, cost_price, selling_price } = prod;
     if (!code || !name) return { error: 'Missing required fields' };
+    const priceError = productPriceError(prod); if (priceError) return { error: priceError };
     const now = new Date().toISOString();
     db.prepare(`
         INSERT INTO products (code, name, size, packing_type, cost_price, selling_price, is_deleted, updated_at)
@@ -218,7 +255,7 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
             name = excluded.name,
             size = excluded.size,
             packing_type = excluded.packing_type,
-            cost_price = excluded.cost_price,
+            cost_price = CASE WHEN excluded.cost_price IS NULL OR excluded.cost_price = 0 THEN products.cost_price ELSE excluded.cost_price END,
             selling_price = excluded.selling_price,
             is_deleted = 0,
             updated_at = excluded.updated_at,
@@ -244,6 +281,7 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
   ipcMain.handle('products:update', wrap(async (prod) => {
     const { code, name, size, packing_type, cost_price, selling_price } = prod;
+    const priceError = productPriceError(prod); if (priceError) return { error: priceError };
 
     // Check if name or selling_price changed
     const existing = db.prepare('SELECT name, selling_price FROM products WHERE code = ?').get(code);
@@ -347,8 +385,14 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
   ipcMain.handle('customers:update', wrap((cust) => {
     const { customer_id, name, address, mobile, reminder_enabled, reminder_days } = cust;
-    const res = db.prepare('UPDATE customers SET name = ?, address = ?, mobile = ?, reminder_enabled = ?, reminder_days = ? WHERE customer_id = ?')
-      .run(name, address, mobile, reminder_enabled ? 1 : 0, reminder_days || 0, customer_id);
+    // A-06: the reminder fields are changed ONLY when they are sent. (Editing a name / mobile used to switch the reminders off silently.)
+    const re = reminder_enabled === undefined || reminder_enabled === null ? null : (reminder_enabled ? 1 : 0);
+    const rd = reminder_days === undefined || reminder_days === null ? null : (Number(reminder_days) || 0);
+    const res = db.prepare(`UPDATE customers SET name = ?, address = ?, mobile = ?,
+                              reminder_enabled = CASE WHEN ? IS NULL THEN reminder_enabled ELSE ? END,
+                              reminder_days    = CASE WHEN ? IS NULL THEN reminder_days ELSE ? END
+                            WHERE customer_id = ?`)
+      .run(name, address, mobile, re, re, rd, rd, customer_id);
     return res.changes ? { success: true } : { error: 'Customer not found' };
   }));
 
@@ -368,33 +412,45 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
   // Bulk delete filtered maal + jama entries for a customer
   ipcMain.handle('customers:bulkDeleteEntries', wrap((data) => {
-    const { maalRows = [], jamaIds = [] } = data;
-    // maalRows: [{ id (maal db id), invoiceId, isLinkedToInvoice }]
+    const { customer_id, maalRows = [], jamaIds = [] } = data;
+    // CHG-026: every delete is limited to THIS customer, and manual ledger rows are identified by their row id
+    // (numbers are not unique: "123" is used by 9 different customers on the real data).
+    // maalRows: [{ ledgerId (row id, manual rows), invoiceId, isLinkedToInvoice }]
     // jamaIds: [transactionId]
+    if (!customer_id) return { error: 'Customer ID is required' };
+    const touchedInvoices = new Set();
     const run = db.transaction(() => {
       let count = 0;
       for (const row of maalRows) {
         if (row.isLinkedToInvoice && row.invoiceId) {
-          // Cascade: remove invoice items, then the invoice, then the maal ledger row
+          const own = db.prepare('SELECT 1 FROM invoices WHERE invoice_id = ? AND customer_id = ?').get(row.invoiceId, customer_id);
+          if (!own) continue;
+          // Cascade (same as invoices:delete): items, the invoice, its payments and overdue notice, this customer's ledger row
           db.prepare('DELETE FROM invoice_items WHERE invoice_id = ?').run(row.invoiceId);
-          db.prepare('DELETE FROM invoices WHERE invoice_id = ?').run(row.invoiceId);
-        }
-        // Delete the maal ledger row (identified by invoiceId for customer_maal_account)
-        if (row.invoiceId) {
-          const res = db.prepare('DELETE FROM customer_maal_account WHERE maal_invoice_no = ?').run(row.invoiceId);
+          db.prepare('DELETE FROM invoices WHERE invoice_id = ? AND customer_id = ?').run(row.invoiceId, customer_id);
+          count += db.prepare('DELETE FROM customer_jama_account WHERE linked_invoice_id = ? AND customer_id = ?').run(row.invoiceId, customer_id).changes;
+          db.prepare('DELETE FROM notifications WHERE reminder_key = ?').run(`overdue_invoice_${row.invoiceId}`);
+          const res = db.prepare('DELETE FROM customer_maal_account WHERE maal_invoice_no = ? AND customer_id = ?').run(row.invoiceId, customer_id);
           count += res.changes;
-        } else if (row.id) {
-          const res = db.prepare('DELETE FROM customer_maal_account WHERE id = ?').run(row.id);
+        } else if (Number.isInteger(Number(row.ledgerId)) && Number(row.ledgerId) > 0) {
+          // manual entry: exactly this row, never an invoice's own ledger row
+          const res = db.prepare(`DELETE FROM customer_maal_account WHERE id = ? AND customer_id = ?
+                                    AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = customer_maal_account.maal_invoice_no
+                                                      AND i.customer_id = customer_maal_account.customer_id)`).run(Number(row.ledgerId), customer_id);
           count += res.changes;
         }
       }
       for (const jId of jamaIds) {
-        const res = db.prepare('DELETE FROM customer_jama_account WHERE id = ?').run(jId);
+        const linked = db.prepare('SELECT linked_invoice_id AS li FROM customer_jama_account WHERE id = ? AND customer_id = ?').get(jId, customer_id);
+        const res = db.prepare('DELETE FROM customer_jama_account WHERE id = ? AND customer_id = ?').run(jId, customer_id);
         count += res.changes;
+        if (res.changes && linked && linked.li) touchedInvoices.add(linked.li);
       }
       return count;
     });
     const deleted = run();
+    // R-04: an invoice whose payment just went must not stay "paid" (invoices that were deleted are skipped by the function)
+    for (const invoiceId of touchedInvoices) recalculateInvoiceStatus(invoiceId);
     return { success: true, deletedCount: deleted };
   }));
 
@@ -409,7 +465,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
                 i.remark         AS remark,
                 i.status         AS status,
                 i.payment_due_days AS payment_due_days,
-                'invoice'        AS source
+                'invoice'        AS source,
+                NULL             AS ledger_id
             FROM invoices i
           WHERE i.customer_id = ?
           UNION ALL
@@ -419,10 +476,12 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
                 m.maal_remark     AS remark,
                 NULL              AS status,
                 NULL              AS payment_due_days,
-                'maal_only'      AS source
+                'maal_only'      AS source,
+                m.id              AS ledger_id
             FROM customer_maal_account m
           WHERE m.customer_id = ?
-            AND NOT EXISTS (SELECT 1 FROM invoices i2 WHERE i2.invoice_id = m.maal_invoice_no)
+            -- CHG-026: a ledger row is "an invoice's own row" only when the invoice belongs to the SAME customer
+            AND NOT EXISTS (SELECT 1 FROM invoices i2 WHERE i2.invoice_id = m.maal_invoice_no AND i2.customer_id = m.customer_id)
         )
         ORDER BY invoice_date DESC
       `).all(customer_id, customer_id);
@@ -476,14 +535,17 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       ORDER BY jama_date ASC
     `).all(invoice_id)
 
-    const totalPaid = payments.reduce((sum, p) => sum + p.payment_amount, 0)
+    // Sum as integers (milli-₹) so 0.1 + 0.2 style drift never reaches the UI/PDF
+    const totalPaidMilli = payments.reduce((sum, p) => sum + toMilli(p.payment_amount), 0)
+    const totalPaid = totalPaidMilli / 1000
+    const balanceDue = Math.max(0, toMilli(header.grand_total) - totalPaidMilli) / 1000
 
     return {
       ...header,
       items,
       payments,        // array of all payment entries
       total_paid: totalPaid,
-      balance_due: Math.max(0, header.grand_total - totalPaid)
+      balance_due: balanceDue
     }
   }));
 
@@ -498,10 +560,16 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       return { error: 'Missing required fields' }
     }
 
-    const updateTxn = db.transaction(() => {
-      const itemsTotal = items.reduce((s, it) => s + it.quantity * it.selling_price, 0)
-      const grandTotal = itemsTotal + parseFloat(packing) + parseFloat(freight) + parseFloat(riksha)
+    const moneyError = validateInvoiceMoney({ items, packing, freight, riksha })
+    if (moneyError) return { error: moneyError }
+    // A-01: backend is authoritative — lines kept to 3 decimals, rounded ONCE to a whole rupee
+    const { grandTotal } = calcInvoiceTotals({ items, packing, freight, riksha })
 
+    // CHG-026: the invoice's ledger row is found by (number AND the customer the invoice has NOW).
+    const previous = db.prepare('SELECT customer_id FROM invoices WHERE invoice_id = ?').get(invoice_id)
+    if (!previous) return { error: 'Invoice not found' }
+
+    const updateTxn = db.transaction(() => {
       db.prepare(`
         UPDATE invoices
         SET customer_id = ?, invoice_date = ?, remark = ?, packing = ?, freight = ?,
@@ -526,8 +594,14 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       db.prepare(`
         UPDATE customer_maal_account
         SET customer_id = ?, maal_date = ?, maal_amount = ?, maal_remark = ?
-        WHERE maal_invoice_no = ?
-      `).run(customer_id, invoice_date, grandTotal, publicRemark, invoice_id)
+        WHERE maal_invoice_no = ? AND customer_id = ?
+      `).run(customer_id, invoice_date, grandTotal, publicRemark, invoice_id, previous.customer_id)
+
+      // A-07: the payments of this invoice belong to whoever owns the invoice now (before: they stayed on the old customer)
+      if (previous.customer_id !== customer_id) {
+        db.prepare('UPDATE customer_jama_account SET customer_id = ? WHERE linked_invoice_id = ? AND customer_id = ?')
+          .run(customer_id, invoice_id, previous.customer_id)
+      }
     })
 
     updateTxn()
@@ -572,6 +646,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     if (!customer_id || !order_date || !Array.isArray(items) || items.length === 0) {
       return { error: 'Missing required fields' };
     }
+    const orderMoneyError = validateOrderMoney(items, 'selling_price', payment_amount);
+    if (orderMoneyError) return { error: orderMoneyError };
 
     const ensureProduct = db.prepare('INSERT OR IGNORE INTO products (code, name) VALUES (?, ?)');
     const createTxn = db.transaction(() => {
@@ -654,6 +730,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     if (!orderId || !customer_id || !order_date || !Array.isArray(items) || items.length === 0) {
       return { error: 'Missing required fields' };
     }
+    const orderMoneyError = validateOrderMoney(items, 'selling_price', payment_amount);
+    if (orderMoneyError) return { error: orderMoneyError };
     const updateTxn = db.transaction(() => {
       db.prepare('UPDATE customer_orders SET customer_id = ?, order_date = ?, remark = ?, status = ? WHERE order_id = ?')
         .run(customer_id, order_date, remark, status, orderId);
@@ -740,6 +818,11 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       return { error: 'Missing required fields' }
     }
 
+    const moneyError = validateInvoiceMoney({ items, packing, freight, riksha })
+    if (moneyError) return { error: moneyError }
+    // A-01: backend is authoritative — lines kept to 3 decimals, rounded ONCE to a whole rupee
+    const { grandTotal } = calcInvoiceTotals({ items, packing, freight, riksha })
+
     const insertItemStmt = db.prepare(
       'INSERT INTO invoice_items (invoice_id, product_code, quantity, selling_price) VALUES (?, ?, ?, ?)'
     )
@@ -748,9 +831,6 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       db.prepare("UPDATE document_sequences SET last_number = last_number + 1 WHERE doc_type = 'invoice'").run()
       const seq = db.prepare("SELECT last_number FROM document_sequences WHERE doc_type = 'invoice'").get()
       const invoice_id = `E-${seq.last_number}`
-
-      const itemsTotal = items.reduce((sum, it) => sum + (it.quantity * it.selling_price), 0)
-      const grandTotal = itemsTotal + parseFloat(packing) + parseFloat(freight) + parseFloat(riksha)
 
       db.prepare(`
         INSERT INTO invoices
@@ -804,12 +884,17 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     const invoice_id = typeof data === 'string' ? data : data.invoice_id
     if (!invoice_id) return { error: 'Invoice ID is required' }
 
+    // CHG-026: nothing is deleted unless the invoice exists; its ledger row is (number AND its own customer)
+    const target = db.prepare('SELECT customer_id FROM invoices WHERE invoice_id = ?').get(invoice_id)
+    if (!target) return { error: 'Invoice not found' }
+
     const deleteTxn = db.transaction(() => {
       // Step 1: Delete all invoice items
       db.prepare('DELETE FROM invoice_items WHERE invoice_id = ?').run(invoice_id)
 
-      // Step 2: Delete related maal entry
-      db.prepare('DELETE FROM customer_maal_account WHERE maal_invoice_no = ?').run(invoice_id)
+      // Step 2: Delete related maal entry (this customer's row only — another customer's manual
+      // entry that happens to carry the same number is NOT touched)
+      db.prepare('DELETE FROM customer_maal_account WHERE maal_invoice_no = ? AND customer_id = ?').run(invoice_id, target.customer_id)
 
       // Step 3: Delete ALL linked jama payment entries for this invoice
       db.prepare('DELETE FROM customer_jama_account WHERE linked_invoice_id = ?').run(invoice_id)
@@ -925,131 +1010,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     `).all(customer_id)
   }))
 
-  // Recalculate overdue status for all non-paid invoices (called on app startup).
-  //
-  // FIX (C4): Replaced the N+1 loop (1 SELECT + 3 queries per invoice via
-  // recalculateInvoiceStatus) with two bulk SQL passes:
-  //
-  //   Pass 1 — single UPDATE marks every eligible invoice as 'overdue' at once.
-  //   Pass 2 — single UPDATE clears 'overdue' back to 'awaiting_payment' for
-  //            invoices that are no longer overdue (e.g. payment received since
-  //            last run, or customer reminder was disabled).
-  //
-  // After the bulk status updates we do a targeted notification sweep —
-  // only fetching the invoices whose status actually changed (typically a
-  // tiny subset), so the notification logic stays correct while the DB work
-  // is O(1) queries instead of O(N).
-  ipcMain.handle('invoices:refreshOverdueStatuses', wrap(() => {
-    const nowISO = new Date().toISOString();
-
-    // ── Pass 1: mark newly-overdue invoices ──────────────────────────────────
-    // Conditions (mirrors recalculateInvoiceStatus JS logic):
-    //   • not yet paid (status != 'paid')
-    //   • no payments recorded (total_paid = 0) — partially_paid can never be overdue
-    //   • customer has reminders enabled
-    //   • invoice has a due-day window
-    //   • today is past the due date
-    //   • not already marked overdue (avoids re-triggering notification logic)
-    const markOverdue = db.prepare(`
-      UPDATE invoices
-      SET status = 'overdue'
-      WHERE status IN ('awaiting_payment')
-        AND payment_due_days > 0
-        AND customer_id IN (
-          SELECT customer_id FROM customers WHERE reminder_enabled = 1
-        )
-        AND date('now', 'localtime') > date(invoice_date, '+' || payment_due_days || ' days')
-        AND COALESCE(
-          (SELECT SUM(jama_amount) FROM customer_jama_account
-           WHERE linked_invoice_id = invoices.invoice_id),
-          0
-        ) = 0
-    `).run();
-
-    // ── Pass 2: un-mark overdue invoices that no longer qualify ─────────────
-    // An overdue invoice should revert when any of these become true:
-    //   • a payment has since been made (total_paid > 0)
-    //   • customer reminder was disabled
-    //   • payment_due_days was cleared to 0
-    const clearOverdue = db.prepare(`
-      UPDATE invoices
-      SET status = 'awaiting_payment'
-      WHERE status = 'overdue'
-        AND (
-          payment_due_days = 0
-          OR customer_id NOT IN (
-            SELECT customer_id FROM customers WHERE reminder_enabled = 1
-          )
-          OR COALESCE(
-            (SELECT SUM(jama_amount) FROM customer_jama_account
-             WHERE linked_invoice_id = invoices.invoice_id),
-            0
-          ) > 0
-        )
-    `).run();
-
-    const updatedCount = markOverdue.changes + clearOverdue.changes;
-
-    // ── Notification sweep — only for invoices that actually changed ─────────
-    // We read only the invoices whose status flipped, so the loop is bounded
-    // to the changed set (usually single-digit count) not the full table.
-    if (updatedCount > 0) {
-      // Newly overdue: create a notification (INSERT OR IGNORE — safe if run twice)
-      const newlyOverdue = db.prepare(`
-        SELECT i.invoice_id, i.invoice_date, i.grand_total, i.customer_id,
-               c.name AS customer_name,
-               COALESCE(
-                 (SELECT SUM(jama_amount) FROM customer_jama_account
-                  WHERE linked_invoice_id = i.invoice_id),
-                 0
-               ) AS total_paid
-        FROM invoices i
-        JOIN customers c ON c.customer_id = i.customer_id
-        WHERE i.status = 'overdue'
-          AND NOT EXISTS (
-            SELECT 1 FROM notifications
-            WHERE reminder_key = 'overdue_invoice_' || i.invoice_id
-          )
-      `).all();
-
-      const insertNotif = db.prepare(`
-        INSERT OR IGNORE INTO notifications
-          (type, account_id, account_name, invoice_no, invoice_date,
-           pending_amount, message, is_read, created_at, reminder_key)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-      `);
-
-      const notifTxn = db.transaction((rows) => {
-        for (const inv of rows) {
-          const pending = inv.grand_total - inv.total_paid;
-          insertNotif.run(
-            'invoice_overdue',
-            inv.customer_id,
-            inv.customer_name,
-            inv.invoice_id,
-            inv.invoice_date,
-            pending,
-            `Invoice ${inv.invoice_id} for ${inv.customer_name}: ₹${Math.round(pending).toLocaleString('en-IN')} overdue`,
-            nowISO,
-            `overdue_invoice_${inv.invoice_id}`
-          );
-        }
-      });
-      notifTxn(newlyOverdue);
-
-      // No-longer-overdue: remove stale notifications
-      db.prepare(`
-        DELETE FROM notifications
-        WHERE type = 'invoice_overdue'
-          AND invoice_no IN (
-            SELECT invoice_id FROM invoices
-            WHERE status != 'overdue'
-          )
-      `).run();
-    }
-
-    return { success: true, updated: updatedCount }
-  }))
+  // (The old bulk handler 'invoices:refreshOverdueStatuses' was removed in 2.7.0: nothing called it and its rules differed from
+  //  computeInvoiceStatus. The daily overdue job lives in main.cjs; per-invoice status always goes through recalculateInvoiceStatus.)
 
   // ════════════════════════════════════════════════════════════════════════════
 
@@ -1068,6 +1030,11 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     const { qs_date, remark = '', items, qs_time = null, is_private_note = 0 } = data;
     if (!qs_date || !Array.isArray(items) || items.length === 0) return { error: 'Missing required fields' };
 
+    const moneyError = validateInvoiceMoney({ items }, { requireProduct: false });
+    if (moneyError) return { error: moneyError };
+    // CHG-011: same rule as invoices — lines exact to 3 decimals, ONE rounding to a whole rupee (backend decides)
+    const { grandTotal: roundedTotal } = calcInvoiceTotals({ items });
+
     const insertItemStmt = db.prepare('INSERT INTO quick_sale_items (qs_id, product_code, product_name, product_size, packing_type, quantity, selling_price, is_temporary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
 
     const createTxn = db.transaction(() => {
@@ -1077,8 +1044,6 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       const num = seq.last_number;
       const qs_id = `QS-${num}`;
 
-      const itemsTotal = items.reduce((s, it) => s + (it.quantity * it.selling_price), 0);
-      const roundedTotal = Math.round(itemsTotal);
       db.prepare('INSERT INTO quick_sales (qs_id, qs_date, total, remark, qs_time, is_private_note) VALUES (?, ?, ?, ?, ?, ?)').run(qs_id, qs_date, roundedTotal, remark, qs_time, is_private_note ? 1 : 0);
 
       for (const it of items) {
@@ -1129,9 +1094,11 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     const { qs_id, qs_date, remark = '', items, qs_time = null, is_private_note = 0 } = data;
     if (!qs_id || !qs_date || !Array.isArray(items) || items.length === 0) return { error: 'Missing required fields' };
 
+    const moneyError = validateInvoiceMoney({ items }, { requireProduct: false });
+    if (moneyError) return { error: moneyError };
+    const { grandTotal: roundedTotal } = calcInvoiceTotals({ items });
+
     const updateTxn = db.transaction(() => {
-      const itemsTotal = items.reduce((s, it) => s + (it.quantity * it.selling_price), 0);
-      const roundedTotal = Math.round(itemsTotal);
       const res = db.prepare('UPDATE quick_sales SET qs_date = ?, total = ?, remark = ?, qs_time = ?, is_private_note = ? WHERE qs_id = ?')
         .run(qs_date, roundedTotal, remark, qs_time, is_private_note ? 1 : 0, qs_id);
 
@@ -1175,7 +1142,32 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   // -----------------------
   // Customer Maal (simple invoice entries)
   // -----------------------
-  ipcMain.handle('customers:maalGet', wrap((invoice_id) => {
+  // CHG-026: manual ledger entries are addressed by their ROW ID (+ customer). A number is not unique
+  // ("123" is used by 9 different customers on the real data), so it can never identify an entry.
+  const asRowId = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
+  // spaces, hyphens and underscores are ignored, so "E-37", "E -37" and "e    37" are the same number
+  const normaliseLedgerNo = (s) => String(s ?? '').toUpperCase().replace(/[\s_-]+/g, '');
+  // A manual entry may not carry the number of an existing invoice (any customer), also typed as "E -37" / "e 37".
+  const invoiceUsingNumber = (no) => {
+    const n = normaliseLedgerNo(no);
+    if (!n) return null;
+    return db.prepare("SELECT invoice_id FROM invoices WHERE REPLACE(REPLACE(REPLACE(UPPER(invoice_id), ' ', ''), '-', ''), '_', '') = ?").get(n)?.invoice_id || null;
+  };
+  // true when this ledger row is the own row of an invoice of the same customer (immutable: edit the invoice instead)
+  const isInvoiceOwnRow = (row) => !!db.prepare('SELECT 1 FROM invoices WHERE invoice_id = ? AND customer_id = ?').get(row.maal_invoice_no, row.customer_id);
+
+  // R-06: a typed number that a FUTURE invoice will get (E-<next>, AGS-I-<next> …) is reserved: it would later collide with that invoice
+  const reservedFutureNumber = (no) => {
+    const m = /^(E|AGSI)(\d+)$/.exec(normaliseLedgerNo(no));
+    if (!m) return false;
+    const counter = db.prepare("SELECT last_number AS n FROM document_sequences WHERE doc_type = 'invoice'").get()?.n || 0;
+    return Number(m[2]) > counter;
+  };
+
+  ipcMain.handle('customers:maalGet', wrap((payload) => {
+    const id = asRowId(payload && typeof payload === 'object' ? payload.id : payload);
+    const customer_id = payload && typeof payload === 'object' ? payload.customer_id : null;
+    if (!id) return { error: 'Entry not found' };
     const row = db.prepare(`SELECT id,
                                     customer_id,
                                     maal_date       AS date,
@@ -1183,7 +1175,7 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
                                     maal_amount     AS amount,
                                     maal_remark     AS remark
                               FROM customer_maal_account
-                              WHERE maal_invoice_no = ?`).get(invoice_id);
+                              WHERE id = ? AND (? IS NULL OR customer_id = ?)`).get(id, customer_id ?? null, customer_id ?? null);
     return row || { error: 'Entry not found' };
   }));
 
@@ -1192,7 +1184,10 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     if (!customer_id || !date || amount == null) {
       return { error: 'Missing required fields' };
     }
-    let newInvoiceId = invoice_number;
+    let newInvoiceId = typeof invoice_number === 'string' ? invoice_number.trim() : invoice_number;
+    const clash = invoiceUsingNumber(newInvoiceId);
+    if (clash) return { error: `The number "${newInvoiceId}" belongs to invoice ${clash}. Use another number, or leave it empty.` };
+    if (reservedFutureNumber(newInvoiceId)) return { error: `The number "${newInvoiceId}" is reserved for a future invoice. Use another number, or leave it empty.` };
     if (!newInvoiceId) {
       db.prepare("UPDATE document_sequences SET last_number = last_number + 1 WHERE doc_type = 'invoice'").run();
       const seq = db.prepare("SELECT last_number FROM document_sequences WHERE doc_type = 'invoice'").get();
@@ -1211,44 +1206,46 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   }));
 
   ipcMain.handle('customers:maalUpdate', wrap((data) => {
-    const { invoice_id, date, amount, remark, invoice_number } = data;
-    if (!invoice_id || !date || amount == null) {
+    const { id, customer_id, date, amount, remark, invoice_number } = data || {};
+    const rowId = asRowId(id);
+    if (!rowId || !date || amount == null) {
       return { error: 'Missing required fields' };
     }
-    // Only update the linked invoice header if it actually exists AND belongs
-    // to the same customer as this maal entry. Without the customer_id check,
-    // a crafted payload could overwrite an invoice belonging to a different customer.
-    const maalEntry = db.prepare(
-      'SELECT customer_id FROM customer_maal_account WHERE maal_invoice_no = ?'
-    ).get(invoice_id);
-    if (maalEntry) {
-      db.prepare(`
-        UPDATE invoices
-        SET invoice_date = ?, grand_total = ?, remark = ?
-        WHERE invoice_id = ? AND customer_id = ?
-      `).run(date, amount, remark || '', invoice_id, maalEntry.customer_id);
+    const row = db.prepare('SELECT id, customer_id, maal_invoice_no FROM customer_maal_account WHERE id = ?').get(rowId);
+    if (!row || (customer_id && row.customer_id !== customer_id)) return { error: 'Entry not found' };
+    // Linked-entry protection: an invoice's own ledger row is changed only through the invoice
+    if (isInvoiceOwnRow(row)) {
+      return { success: false, error: 'This entry belongs to an invoice. Edit the invoice instead.' };
     }
-    const res = db.prepare(`UPDATE customer_maal_account 
+    // The number only needs checking when it is being changed
+    let newNumber = row.maal_invoice_no;
+    if (invoice_number !== undefined && normaliseLedgerNo(invoice_number) !== normaliseLedgerNo(row.maal_invoice_no)) {
+      const clash = invoiceUsingNumber(invoice_number);
+      if (clash) return { error: `The number "${invoice_number}" belongs to invoice ${clash}. Use another number.` };
+      if (reservedFutureNumber(invoice_number)) return { error: `The number "${invoice_number}" is reserved for a future invoice. Use another number.` };
+      newNumber = String(invoice_number).trim();
+    }
+    const res = db.prepare(`UPDATE customer_maal_account
                               SET maal_date = ?, maal_invoice_no = ?, maal_amount = ?, maal_remark = ?
-                            WHERE maal_invoice_no = ?`)
-      .run(date, invoice_number || invoice_id, amount, remark || '', invoice_id);
+                            WHERE id = ?`)
+      .run(date, newNumber, amount, remark || '', rowId);
     return res.changes ? { success: true } : { error: 'Entry not found' };
   }));
 
-  ipcMain.handle('customers:maalDelete', wrap((invoice_id) => {
-    // Guard: block deletion if linked to an invoice
-    const linkedInvoice = db.prepare('SELECT 1 FROM invoices WHERE invoice_id = ?').get(invoice_id);
-    if (linkedInvoice) {
+  ipcMain.handle('customers:maalDelete', wrap((payload) => {
+    const rowId = asRowId(payload && typeof payload === 'object' ? payload.id : payload);
+    const customer_id = payload && typeof payload === 'object' ? payload.customer_id : null;
+    if (!rowId) return { error: 'Entry not found' };
+    const row = db.prepare('SELECT id, customer_id, maal_invoice_no FROM customer_maal_account WHERE id = ?').get(rowId);
+    if (!row || (customer_id && row.customer_id !== customer_id)) return { error: 'Entry not found' };
+    // Guard: an invoice's own ledger row can only go with its invoice
+    if (isInvoiceOwnRow(row)) {
       return { success: false, error: 'Cannot delete: this entry is linked to an invoice. Delete the invoice instead.' };
     }
-    const txn = db.transaction(() => {
-      // Delete standalone maal entry (no linked invoice)
-      db.prepare('DELETE FROM invoice_items WHERE invoice_id = ?').run(invoice_id);
-      const res = db.prepare('DELETE FROM customer_maal_account WHERE maal_invoice_no = ?').run(invoice_id);
-      return res.changes;
-    });
-    const changes = txn();
-    return changes ? { success: true } : { error: 'Entry not found' };
+    // Exactly this one row. (The old code also deleted invoice_items by number — manual entries have none,
+    // and a number clash would have removed another customer's invoice lines.)
+    const res = db.prepare('DELETE FROM customer_maal_account WHERE id = ?').run(rowId);
+    return res.changes ? { success: true } : { error: 'Entry not found' };
   }));
 
   // -----------------------
@@ -1271,6 +1268,10 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     if (!customer_id || !date || !txn_type || amount == null) {
       return { error: 'Missing required fields' };
     }
+    // R-02: a payment can only be linked to an invoice of the SAME customer (invoices:addPayment already checked this)
+    if (linked_invoice_id && !db.prepare('SELECT 1 FROM invoices WHERE invoice_id = ? AND customer_id = ?').get(linked_invoice_id, customer_id)) {
+      return { error: 'That invoice does not belong to this customer' };
+    }
     const info = db.prepare(`INSERT INTO customer_jama_account (customer_id, jama_date, jama_txn_type, jama_amount, jama_remark, linked_invoice_id)
                               VALUES (?, ?, ?, ?, ?, ?)`)
       .run(customer_id, date, txn_type, amount, remark || '', linked_invoice_id);
@@ -1291,14 +1292,24 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   }));
 
   ipcMain.handle('customers:txnUpdate', wrap((data) => {
-    const { id, date, txn_type, amount, remark } = data;
-    if (!id || !date || !txn_type || amount == null) {
+    const { id, customer_id, date, txn_type, amount, remark } = data || {};
+    const rowId = asRowId(id);
+    if (!rowId || !date || !txn_type || amount == null) {
       return { error: 'Missing required fields' };
     }
-    const res = db.prepare(`UPDATE customer_jama_account 
+    // R-03: scoped to the customer, and an invoice-linked payment / an order advance is changed only where it belongs
+    const current = db.prepare('SELECT customer_id, jama_remark, linked_invoice_id FROM customer_jama_account WHERE id = ?').get(rowId);
+    if (!current || (customer_id && current.customer_id !== customer_id)) return { error: 'Transaction not found' };
+    if (current.linked_invoice_id && db.prepare('SELECT 1 FROM invoices WHERE invoice_id = ?').get(current.linked_invoice_id)) {
+      return { success: false, error: 'This payment belongs to an invoice. Edit it on the invoice.' };
+    }
+    if (!current.linked_invoice_id && current.jama_remark && current.jama_remark.startsWith('Order ')
+        && db.prepare('SELECT 1 FROM customer_orders WHERE order_id = ?').get(current.jama_remark.replace('Order ', ''))) {
+      return { success: false, error: 'This payment belongs to an order. Edit it on the order.' };
+    }
+    const res = db.prepare(`UPDATE customer_jama_account
                               SET jama_date = ?, jama_txn_type = ?, jama_amount = ?, jama_remark = ?
-                            WHERE id = ?`).run(date, txn_type, amount, remark || '', id);
-
+                            WHERE id = ?`).run(date, txn_type, amount, remark || '', rowId);
     // Recalculate linked invoice status if any
     const updated = db.prepare(
       'SELECT linked_invoice_id FROM customer_jama_account WHERE id = ?'
@@ -1375,6 +1386,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     if (!supplier_id || !order_date || !Array.isArray(items) || items.length === 0) {
       return { error: 'Missing required fields' };
     }
+    const orderMoneyError = validateOrderMoney(items, 'cost_price', payment_amount);
+    if (orderMoneyError) return { error: orderMoneyError };
 
     const ensureProduct = db.prepare('INSERT OR IGNORE INTO products (code, name) VALUES (?, ?)');
     const createTxn = db.transaction(() => {
@@ -1454,6 +1467,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     if (!orderId || !supplier_id || !order_date || !Array.isArray(items) || items.length === 0) {
       return { error: 'Missing required fields' };
     }
+    const orderMoneyError = validateOrderMoney(items, 'cost_price', payment_amount);
+    if (orderMoneyError) return { error: orderMoneyError };
     const updateTxn = db.transaction(() => {
       db.prepare('UPDATE supplier_orders SET supplier_id = ?, order_date = ?, remark = ?, status = ? WHERE order_id = ?')
         .run(supplier_id, order_date, remark, status, orderId);
@@ -1562,8 +1577,14 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
   ipcMain.handle('suppliers:update', wrap((sup) => {
     const { supplier_id, name, address, mobile, reminder_enabled, reminder_days } = sup;
-    const res = db.prepare('UPDATE suppliers SET name = ?, address = ?, mobile = ?, reminder_enabled = ?, reminder_days = ? WHERE supplier_id = ?')
-      .run(name, address, mobile, reminder_enabled ? 1 : 0, reminder_days || 0, supplier_id);
+    // A-06: the reminder fields are changed ONLY when they are sent
+    const re = reminder_enabled === undefined || reminder_enabled === null ? null : (reminder_enabled ? 1 : 0);
+    const rd = reminder_days === undefined || reminder_days === null ? null : (Number(reminder_days) || 0);
+    const res = db.prepare(`UPDATE suppliers SET name = ?, address = ?, mobile = ?,
+                              reminder_enabled = CASE WHEN ? IS NULL THEN reminder_enabled ELSE ? END,
+                              reminder_days    = CASE WHEN ? IS NULL THEN reminder_days ELSE ? END
+                            WHERE supplier_id = ?`)
+      .run(name, address, mobile, re, re, rd, rd, supplier_id);
     return res.changes ? { success: true } : { error: 'Supplier not found' };
   }));
 
@@ -1582,23 +1603,20 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
   // Bulk delete filtered maal + jama entries for a supplier
   ipcMain.handle('suppliers:bulkDeleteEntries', wrap((data) => {
-    const { maalIds = [], maalInvoiceNos = [], jamaIds = [] } = data;
-    // maalIds: array of supplier_maal_account.id values
-    // maalInvoiceNos: array of supplier_maal_account.maal_invoice_no values (additional delete by invoice number)
-    // jamaIds: array of supplier_jama_account.id values
+    // CHG-026b: row ids only, and only rows of THIS supplier. (The old "delete by bill number" path removed the
+    // rows of EVERY supplier that used the same number.)
+    const { supplier_id, maalIds = [], jamaIds = [] } = data || {};
+    // maalIds: array of supplier_maal_account.id values; jamaIds: array of supplier_jama_account.id values
+    if (!supplier_id) return { error: 'Supplier ID is required' };
     const run = db.transaction(() => {
       let count = 0;
       for (const id of maalIds) {
-        const res = db.prepare('DELETE FROM supplier_maal_account WHERE id = ?').run(id);
-        count += res.changes;
-      }
-      for (const invoiceNo of maalInvoiceNos) {
-        const res = db.prepare('DELETE FROM supplier_maal_account WHERE maal_invoice_no = ?').run(invoiceNo);
-        count += res.changes;
+        const rid = asRowId(id); if (!rid) continue;
+        count += db.prepare('DELETE FROM supplier_maal_account WHERE id = ? AND supplier_id = ?').run(rid, supplier_id).changes;
       }
       for (const id of jamaIds) {
-        const res = db.prepare('DELETE FROM supplier_jama_account WHERE id = ?').run(id);
-        count += res.changes;
+        const rid = asRowId(id); if (!rid) continue;
+        count += db.prepare('DELETE FROM supplier_jama_account WHERE id = ? AND supplier_id = ?').run(rid, supplier_id).changes;
       }
       return count;
     });
@@ -1624,14 +1642,32 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
 
   ipcMain.handle('suppliersMaal:update', wrap((data) => {
-    const { id, date, invoice_number, amount, remark } = data;
-    const res = db.prepare(`UPDATE supplier_maal_account SET maal_date = ?, maal_invoice_no = ?, maal_amount = ?, maal_remark = ? WHERE id = ?`)
-      .run(date, invoice_number || '', amount, remark || '', id);
+    // CHG-026b: row id (+ the supplier when the screen sends it: a row of another supplier is never changed)
+    const { id, supplier_id, date, invoice_number, amount, remark } = data || {};
+    const rid = asRowId(id);
+    if (!rid) return { error: 'Maal entry not found' };
+    const res = db.prepare(`UPDATE supplier_maal_account SET maal_date = ?, maal_invoice_no = ?, maal_amount = ?, maal_remark = ? WHERE id = ? AND (? IS NULL OR supplier_id = ?)`)
+      .run(date, invoice_number || '', amount, remark || '', rid, supplier_id ?? null, supplier_id ?? null);
     return res.changes ? { success: true } : { error: 'Maal entry not found' };
   }));
 
-  ipcMain.handle('suppliersMaal:delete', wrap((id) => {
-    const res = db.prepare('DELETE FROM supplier_maal_account WHERE id = ?').run(id);
+  ipcMain.handle('suppliersMaal:delete', wrap((payload) => {
+    // CHG-026b: payload = { id, supplier_id } (a bare row id is still accepted); never a bill number
+    const rid = asRowId(payload && typeof payload === 'object' ? payload.id : payload);
+    const supplier_id = payload && typeof payload === 'object' ? payload.supplier_id : null;
+    if (!rid) return { error: 'Maal entry not found' };
+    // Guard rail (owner request): when the screen sends the entry's bill number, the row is deleted only if its id AND its
+    // bill number both match — one of two entries that share a number can never take the other with it, and a stale row is refused.
+    const hasNo = payload && typeof payload === 'object' && payload.invoice_number !== undefined && payload.invoice_number !== null;
+    const no = hasNo ? String(payload.invoice_number).trim() : null;
+    if (hasNo) {
+      const cur = db.prepare('SELECT maal_invoice_no AS n, supplier_id AS s FROM supplier_maal_account WHERE id = ?').get(rid);
+      if (cur && (supplier_id == null || cur.s === supplier_id) && String(cur.n ?? '').trim() !== no) {
+        return { error: 'This entry no longer matches its bill number. Refresh the page and try again.' };
+      }
+    }
+    const res = db.prepare('DELETE FROM supplier_maal_account WHERE id = ? AND (? IS NULL OR supplier_id = ?) AND (? IS NULL OR TRIM(COALESCE(maal_invoice_no, \'\')) = ?)')
+      .run(rid, supplier_id ?? null, supplier_id ?? null, no, no);
     return res.changes ? { success: true } : { error: 'Maal entry not found' };
   }));
 
@@ -1645,14 +1681,28 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
 
   ipcMain.handle('supplierTransactions:update', wrap((data) => {
-    const { id, date, txn_type, amount, remark } = data;
-    const res = db.prepare(`UPDATE supplier_jama_account SET jama_date = ?, jama_txn_type = ?, jama_amount = ?, jama_remark = ? WHERE id = ?`)
-      .run(date, txn_type, amount, remark || '', id);
+    const { id, supplier_id, date, txn_type, amount, remark } = data || {};
+    const rid = asRowId(id);
+    if (!rid) return { error: 'Transaction not found' };
+    const res = db.prepare(`UPDATE supplier_jama_account SET jama_date = ?, jama_txn_type = ?, jama_amount = ?, jama_remark = ? WHERE id = ? AND (? IS NULL OR supplier_id = ?)`)
+      .run(date, txn_type, amount, remark || '', rid, supplier_id ?? null, supplier_id ?? null);
     return res.changes ? { success: true } : { error: 'Transaction not found' };
   }));
 
-  ipcMain.handle('supplierTransactions:delete', wrap((id) => {
-    const res = db.prepare('DELETE FROM supplier_jama_account WHERE id = ?').run(id);
+  ipcMain.handle('supplierTransactions:delete', wrap((payload) => {
+    const rid = asRowId(payload && typeof payload === 'object' ? payload.id : payload);
+    const supplier_id = payload && typeof payload === 'object' ? payload.supplier_id : null;
+    if (!rid) return { error: 'Transaction not found' };
+    // Guard rail: a payment has no number, so when the screen sends the payment type the row is deleted only if id AND type match
+    const type = payload && typeof payload === 'object' && payload.txn_type ? String(payload.txn_type) : null;
+    if (type) {
+      const cur = db.prepare('SELECT jama_txn_type AS t, supplier_id AS s FROM supplier_jama_account WHERE id = ?').get(rid);
+      if (cur && (supplier_id == null || cur.s === supplier_id) && cur.t !== type) {
+        return { error: 'This payment no longer matches. Refresh the page and try again.' };
+      }
+    }
+    const res = db.prepare('DELETE FROM supplier_jama_account WHERE id = ? AND (? IS NULL OR supplier_id = ?) AND (? IS NULL OR jama_txn_type = ?)')
+      .run(rid, supplier_id ?? null, supplier_id ?? null, type, type);
     return res.changes ? { success: true } : { error: 'Transaction not found' };
   }));
 

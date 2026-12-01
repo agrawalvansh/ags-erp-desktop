@@ -1,5 +1,6 @@
 import React from 'react';
 import { Search, CircleX } from 'lucide-react';
+import FieldError from './FieldError';
 
 /**
  * SearchableDropdown — universal autocomplete text-input + floating list.
@@ -72,7 +73,7 @@ const SearchableDropdown = ({
       {label && (
         <label
           htmlFor={id}
-          className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1"
+          className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1"
         >
           {label}
           {required && <span className="text-[#BA1A1A] ml-0.5">*</span>}
@@ -97,10 +98,12 @@ const SearchableDropdown = ({
           aria-expanded={isOpen}
           aria-controls={ariaControls}
           className={`w-full py-2.5 px-3 pr-10 bg-[#F2F4F6] border-none rounded-lg text-sm
-                      focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15
+                      focus:bg-white focus:ring-2
                       transition-all outline-none
-                      ${error ? 'ring-2 ring-[#BA1A1A]/30' : ''}
+                      ${error ? 'ring-2 ring-[#BA1A1A]/40 focus:ring-[#BA1A1A]/50' : 'focus:ring-[#004AC6]/15'}
                       ${inputClassName}`}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error && id ? `${id}-error` : undefined}
           {...rest}
         />
 
@@ -158,10 +161,8 @@ const SearchableDropdown = ({
         )}
       </div>
 
-      <div className="h-5">
-        {error && (
-          <p className="text-xs text-[#BA1A1A] flex items-center mt-1.5 ml-1">{error}</p>
-        )}
+      <div className="min-h-[1.25rem]">
+        {error && <FieldError id={id ? `${id}-error` : undefined}>{error}</FieldError>}
       </div>
     </div>
   );

@@ -69,7 +69,7 @@ const AddSupplierAccount = () => {
   // (which is evaluated fresh on every navigation) so it always sees the
   // synchronous write that happened just before navigate() was called.
   const isDirty = useMemo(() => {
-    if (!isEdit) return name.trim() !== '';
+    if (!isEdit) return name.trim() !== '' || address.trim() !== '' || mobile.trim() !== '';   // any populated field counts
     if (!originalValues) return false;
     return name !== originalValues.name || address !== originalValues.address || mobile !== originalValues.mobile;
   }, [name, address, mobile, originalValues, isEdit]);
@@ -115,9 +115,15 @@ const AddSupplierAccount = () => {
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await window.api.invoke('suppliers:delete', supplierId);
+      const res = await window.api.invoke('suppliers:delete', supplierId);
+      if (!res || res.error || res.success === false) {
+        toast.error(/FOREIGN KEY/i.test(res?.error || '') ? 'This supplier has orders or ledger entries and cannot be deleted.' : (res?.error || 'Could not delete the supplier.'));
+        setShowDeleteModal(false);
+        return;
+      }
       toast.success('Supplier deleted successfully');
       setShowDeleteModal(false);
+      savedRef.current = true;   // the unsaved-changes guard must not block the navigation that follows a confirmed delete
       navigate('/accounts/suppliers');
     } catch (err) {
       toast.error(err.message);
@@ -151,11 +157,11 @@ const AddSupplierAccount = () => {
             <form onSubmit={handleSubmit} className="space-y-6" autoComplete="off">
               {/* Supplier ID (Read-only) */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addsupplie-supplier-id" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Supplier ID
                 </label>
                 <div className="relative">
-                  <input
+                  <input id="addsupplie-supplier-id"
                     type="text"
                     value={supplierId}
                     readOnly
@@ -168,10 +174,10 @@ const AddSupplierAccount = () => {
 
               {/* Name (Required) */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addsupplie-name" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Name <span className="text-[#BA1A1A]">*</span>
                 </label>
-                <input
+                <input id="addsupplie-name"
                   type="text"
                   value={name}
                   onChange={(e) => { setName(e.target.value); if (errors.name) setErrors(prev => ({ ...prev, name: '' })); }}
@@ -184,10 +190,10 @@ const AddSupplierAccount = () => {
 
               {/* Address (Textarea) */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addsupplie-address" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Address
                 </label>
-                <textarea
+                <textarea id="addsupplie-address"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full bg-[#F2F4F6] border-none rounded-lg px-3 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none resize-none"
@@ -199,10 +205,10 @@ const AddSupplierAccount = () => {
 
               {/* Mobile No. */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addsupplie-mobile-no" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Mobile No.
                 </label>
-                <input
+                <input id="addsupplie-mobile-no"
                   type="text"
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}

@@ -67,14 +67,14 @@ const AccountNotFound = ({
 
           {/* Status code */}
           <span
-            className="text-7xl font-extrabold tracking-tighter leading-none bg-clip-text text-transparent mb-4 block"
+            className="text-7xl font-bold tracking-tighter leading-none bg-clip-text text-transparent mb-4 block"
             style={{ backgroundImage: 'linear-gradient(135deg, #004AC6 0%, #2563EB 100%)' }}
           >
             404
           </span>
 
           {/* Title */}
-          <h1 className="text-2xl font-extrabold text-[#191C1E] mb-2">
+          <h1 className="text-2xl font-bold text-[#191C1E] mb-2">
             {accountType} Not Found
           </h1>
 

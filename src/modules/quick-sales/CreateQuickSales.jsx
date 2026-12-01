@@ -1,30 +1,39 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Printer, Plus, Trash2, Save, Edit, AlertTriangle, Languages, CircleX, Calculator } from 'lucide-react';
+import { Printer, Plus, Trash2, Save, Edit, AlertTriangle, CircleX, Calculator } from 'lucide-react';
 import { generateQuickSalePDF } from './generateQuickSalePDF';
 import { useParams, useNavigate, useLocation, useBlocker } from 'react-router-dom';
-import { AlertCircle, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
+import FieldError, { inputClass } from '../../components/FieldError';
 import { toast } from 'react-hot-toast';
 import PageLoader from '../../components/PageLoader';
 import RecordNotFound from '../../components/RecordNotFound';
 import NavigationWarningModal from '../../components/NavigationWarningModal';
-import { getLocalDateString } from '../../utils/dateUtils';
+import { getLocalDateString, formatDMY } from '../../utils/dateUtils';
 import PrinterSelectionModal from '../../components/PrinterSelectionModal';
+import usePdfActions from '../../hooks/usePdfActions';
+import CalculationSummary, { SummaryRow, GrandTotalRow } from '../../components/CalculationSummary';
+import OutputPreferences from '../../components/OutputPreferences';
 import {
     generateProductCode,
     capitalizeWords,
-    findProductByNameAndSize,
-    findProductByCode,
-    productCodeExists,
-    normalizeProductCode,
     ALLOWED_PACKING_TYPES,
     DEFAULT_PACKING_TYPE,
     sortProducts
 } from '../../utils/productUtils';
 import WeightCalculator from '../../utils/WeightCalculator';
 import SelectDropdown from '../../components/SelectDropdown';
+import RateInput from '../../components/RateInput';
+import { formatExact, formatRate } from '../../utils/formatMoney';
+// CHG-011: same money rule as the Invoice (shared with the backend)
+import { calcInvoiceTotals, lineAmount, formatAmount, rateProblem } from '../../../shared/invoiceTotals';
+import DateInput from '../../components/DateInput';
 
 // Add Item Form Component (shared with Invoice)
-const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, productNameInputRef }) => {
+const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, setFormErrors, productNameInputRef }) => {
+  const dropError = (key) => setFormErrors((prev) => { if (!prev[key]) return prev; const { [key]: _gone, ...rest } = prev; return rest; });
+  useEffect(() => { dropError('productName'); }, [newItem.productName]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dropError('quantity'); }, [newItem.quantity]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dropError('sellingPrice'); }, [newItem.sellingPrice]); // eslint-disable-line react-hooks/exhaustive-deps
     const [showProdDropdown, setShowProdDropdown] = useState(false);
     const [highlightedIndex, setHighlightedIndex] = useState(-1);
     const [showWeightCalc, setShowWeightCalc] = useState(false);
@@ -122,10 +131,10 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                 <h2 className="text-sm font-bold text-[#191C1E] uppercase tracking-tight">Add New Item</h2>
             </div>
 
-            <div className="grid grid-cols-12 gap-3 items-end">
+            <div className="grid grid-cols-12 gap-3 items-start">
                 {/* Product Name — col-span-4 */}
                 <div className="col-span-12 md:col-span-4 relative" ref={prodWrapperRef}>
-                    <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Product Name</label>
+                    <label htmlFor="qs-product" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Product Name</label>
                     <div className="relative">
                         <input
                             ref={productNameInputRef}
@@ -139,7 +148,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                                 setHighlightedIndex(0);
                             }}
                             onKeyDown={handleKeyDown}
-                            className={`w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all pr-10 ${formErrors.productName ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
+                            className={inputClass(!!formErrors.productName, 'pr-10')} role="combobox" id="qs-product" aria-invalid={formErrors.productName ? true : undefined} aria-describedby={formErrors.productName ? 'qs-product-error' : undefined}
                             placeholder="Search product..."
                             aria-autocomplete="list"
                             aria-expanded={showProdDropdown}
@@ -176,7 +185,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                                                 {p.size && <span className="text-xs text-[#434655] mt-0.5">{p.size}</span>}
                                             </div>
                                             <span className="text-xs font-semibold text-[#434655]">
-                                                ₹{(() => { const v = parseFloat(p.selling_price ?? p.sellingPrice ?? 0); return Number.isInteger(v) ? v.toString() : v.toFixed(2); })()}
+                                                ₹{formatRate(p.selling_price ?? p.sellingPrice ?? 0)}
                                             </span>
                                         </button>
                                     ))
@@ -188,19 +197,15 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                             </div>
                         )}
                     </div>
-                    <div className="h-5">
-                        {formErrors.productName && (
-                            <p className="text-xs text-[#BA1A1A] flex items-center mt-0.5">
-                                <AlertCircle size={14} className="mr-1" />{formErrors.productName}
-                            </p>
-                        )}
-                    </div>
+                    <div className="min-h-[1.25rem]">
+<FieldError id="qs-product-error">{formErrors.productName}</FieldError>
+</div>
                 </div>
 
                 {/* Size — col-span-2 */}
                 <div className="col-span-6 md:col-span-2">
-                    <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Size / Variant</label>
-                    <input
+                    <label htmlFor="createquic-size-variant" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Size / Variant</label>
+                    <input id="createquic-size-variant"
                         ref={sizeInputRef}
                         type="text"
                         value={newItem.size || ''}
@@ -216,7 +221,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                     <div className="grid grid-cols-5 gap-2">
                         {/* Qty (40%) */}
                         <div className="col-span-2">
-                            <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Qty</label>
+                            <label htmlFor="qs-qty" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Qty</label>
                             <div className="relative">
                                 <input
                                     ref={quantityInputRef}
@@ -224,11 +229,11 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                                     value={newItem.quantity}
                                     onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value })}
                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddItem(); } }}
-                                    className={`w-full py-2.5 px-3 pr-8 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all ${formErrors.quantity ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
+                                    className={inputClass(!!formErrors.quantity, 'pr-8')} id="qs-qty" aria-invalid={formErrors.quantity ? true : undefined} aria-describedby={formErrors.quantity ? 'qs-qty-error' : undefined}
                                     placeholder="0"
                                 />
                                 {/* Weight Calculator trigger */}
-                                <button
+                                <button aria-label="Open the multi-weight calculator"
                                     type="button"
                                     onClick={() => setShowWeightCalc(true)}
                                     className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-[#E6E8EA] text-[#434655] hover:text-[#004AC6] transition-colors cursor-pointer"
@@ -247,7 +252,10 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                                     }}
                                 />
                             </div>
-                        </div>
+                        <div className="min-h-[1.25rem]">
+<FieldError id="qs-qty-error">{formErrors.quantity}</FieldError>
+</div>
+</div>
 
                         {/* Unit (20%) */}
                         <div className="col-span-1">
@@ -262,54 +270,32 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
 
                         {/* Rate (40%) */}
                         <div className="col-span-2">
-                            <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Rate (₹)</label>
+                            <label htmlFor="qs-rate" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Rate (₹)</label>
                             <div className="relative">
                                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#434655] text-xs font-bold">₹</span>
-                                <input
-                                    type="number" min="1" step="1"
+                                <RateInput
                                     value={newItem.sellingPrice}
                                     onChange={(e) => setNewItem({ ...newItem, sellingPrice: e.target.value })}
                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddItem(); } }}
-                                    className={`w-full pl-7 py-2.5 pr-2 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all ${formErrors.sellingPrice ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
-                                    placeholder="0.00"
+                                    className={inputClass(!!formErrors.sellingPrice, 'pl-7 pr-2')} id="qs-rate" aria-invalid={formErrors.sellingPrice ? true : undefined} aria-describedby={formErrors.sellingPrice ? 'qs-rate-error' : undefined}
+                                    placeholder="0"
                                 />
-                                {newItem.code && (newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt) && (
+                                {!formErrors.sellingPrice && newItem.code && (newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt) && (
                                     <p className="absolute left-1 top-full mt-1 text-[10px] text-[#64748B] font-semibold whitespace-nowrap">
-                                        Updated: {(() => {
-                                            const rawDate = newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt;
-                                            if (!rawDate) return '—';
-                                            try {
-                                                const d = new Date(rawDate);
-                                                if (!isNaN(d.getTime())) {
-                                                    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-                                                }
-                                            } catch {}
-                                            return '—';
-                                        })()}
+                                        Updated: {formatDMY(newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt) || '—'}
                                     </p>
                                 )}
                             </div>
-                        </div>
-                    </div>
-
-                    <div className="h-5 flex gap-4 mt-0.5">
-                        {formErrors.quantity && (
-                            <p className="text-xs text-[#BA1A1A] flex items-center truncate" title={formErrors.quantity}>
-                                <AlertCircle size={14} className="mr-1 flex-shrink-0" />
-                                <span className="truncate">{formErrors.quantity}</span>
-                            </p>
-                        )}
-                        {formErrors.sellingPrice && (
-                            <p className="text-xs text-[#BA1A1A] flex items-center truncate" title={formErrors.sellingPrice}>
-                                <AlertCircle size={14} className="mr-1 flex-shrink-0" />
-                                <span className="truncate">{formErrors.sellingPrice}</span>
-                            </p>
-                        )}
+                        <div className="min-h-[1.25rem]">
+<FieldError id="qs-rate-error">{formErrors.sellingPrice}</FieldError>
+</div>
+</div>
                     </div>
                 </div>
 
                 {/* Add Button — col-span-2 */}
                 <div className="col-span-12 md:col-span-2 md:col-start-11">
+                    <span className="block text-[10px] mb-1.5 invisible" aria-hidden="true">&nbsp;</span>
                     <button
                         onClick={handleAddItem}
                         className="cursor-pointer w-full py-2.5 bg-gradient-to-br from-[#004AC6] to-[#2563EB] text-white font-bold text-sm uppercase rounded-lg shadow-sm hover:opacity-90 transition-all flex items-center justify-center gap-2"
@@ -345,7 +331,7 @@ const CreateQuickSale = () => {
     const [saleDate, setSaleDate] = useState(getLocalDateString());
     const [customQsId, setCustomQsId] = useState('');
     const [formErrors, setFormErrors] = useState({});
-    const [isSaved, setIsSaved] = useState(true);
+    const [, setIsSaved] = useState(true);
     const [currentQsId, setCurrentQsId] = useState(qsId || '');
     const [notFound, setNotFound] = useState(false);
     const [editIndex, setEditIndex] = useState(-1);
@@ -417,11 +403,8 @@ const CreateQuickSale = () => {
         }
     }, []);
 
-    const formatNumber = (value) => {
-        const num = parseFloat(value) || 0;
-        if (Number.isInteger(num)) return num.toString();
-        return num.toFixed(2);
-    };
+    // whole numbers plain; otherwise 2-3 decimals (line amounts are exact to 3 decimals)
+    const formatNumber = (value) => formatAmount(parseFloat(value) || 0);
 
     const formatQty = (val) => {
         const n = parseFloat(val) || 0;
@@ -435,10 +418,10 @@ const CreateQuickSale = () => {
         return n.toLocaleString('en-IN');
     };
 
+    // Same function the backend uses to store quick_sales.total -> screen == PDF == database
     const calculateGrandTotal = () => {
-        const roundedTotal = Math.round(total);
-        const roundOff = roundedTotal - total;
-        return { subtotal: total, roundOff, grandTotal: roundedTotal };
+        const { subtotal, roundOff, grandTotal } = calcInvoiceTotals({ items: invoiceItems });
+        return { subtotal, roundOff, grandTotal };
     };
 
     // Reset when navigating to /quick-sales/create without a qsId
@@ -505,7 +488,7 @@ const CreateQuickSale = () => {
                         quantity: parseFloat(item.quantity).toFixed(3),
                         packingType: item.packing_type || item.resolved_packing_type || prod.packing_type || '',
                         sellingPrice: parseFloat(item.selling_price).toFixed(3),
-                        amount: (item.quantity * item.selling_price).toFixed(3),
+                        amount: lineAmount(item.quantity, item.selling_price).toFixed(3),
                         isTemporary: item.is_temporary === 1,
                     };
                 });
@@ -526,27 +509,31 @@ const CreateQuickSale = () => {
 
     // Recalc total
     useEffect(() => {
-        setTotal(invoiceItems.reduce((acc, item) => acc + (parseFloat(item.amount) || 0), 0));
+        setTotal(calcInvoiceTotals({ items: invoiceItems }).subtotal);
     }, [invoiceItems]);
 
     const validateForm = () => {
         const errors = {};
-        if (!newItem.productName) errors.productName = 'Product is required';
+        if (!newItem.productName) errors.productName = 'Select or type a product';
         if (!newItem.quantity) {
-            errors.quantity = 'Quantity is required';
+            errors.quantity = 'Enter a quantity';
         } else if (isNaN(parseFloat(newItem.quantity))) {
-            errors.quantity = 'Please enter a numeric quantity';
+            errors.quantity = 'Enter a valid number';
         } else if (parseFloat(newItem.quantity) <= 0) {
-            errors.quantity = 'Please enter valid quantity';
+            errors.quantity = 'Must be above 0';
         }
         if (!newItem.sellingPrice) {
-            errors.sellingPrice = 'Price is required';
+            errors.sellingPrice = 'Enter a rate';
         } else if (isNaN(parseFloat(newItem.sellingPrice))) {
-            errors.sellingPrice = 'Please enter a numeric price';
+            errors.sellingPrice = 'Enter a valid number';
         } else if (parseFloat(newItem.sellingPrice) <= 0) {
-            errors.sellingPrice = 'Please enter selling price';
+            errors.sellingPrice = 'Must be above 0';
+        } else if (rateProblem(newItem.sellingPrice)) {
+            errors.sellingPrice = 'At most 2 decimals';
         }
         setFormErrors(errors);
+        const firstBad = ['productName', 'quantity', 'sellingPrice'].find((k) => errors[k]);
+        if (firstBad) document.getElementById({ productName: 'qs-product', quantity: 'qs-qty', sellingPrice: 'qs-rate' }[firstBad])?.focus();
         return Object.keys(errors).length === 0;
     };
 
@@ -555,15 +542,7 @@ const CreateQuickSale = () => {
         if (!validateForm()) return;
         const quantity = parseFloat(newItem.quantity);
         const sellingPrice = parseFloat(newItem.sellingPrice);
-        if (isNaN(quantity) || quantity <= 0) {
-            toast.error('Please enter valid quantity');
-            return;
-        }
-        if (isNaN(sellingPrice) || sellingPrice <= 0) {
-            toast.error('Please enter selling price');
-            return;
-        }
-        const amount = quantity * sellingPrice;
+        const amount = lineAmount(quantity, sellingPrice);
 
         // Determine if this is a known product or an ad-hoc item
         const isAdHoc = !newItem.code; // no product code means ad-hoc
@@ -616,7 +595,7 @@ const CreateQuickSale = () => {
     };
 
     // Save handler
-    const handleSave = async () => {
+    const handleSaveNow = async () => {
         if (invoiceItems.length === 0) { toast.error('Add at least one item'); return; }
 
         // Always stamp current time on save
@@ -677,6 +656,15 @@ const CreateQuickSale = () => {
         }
     };
 
+    // Double-submit guard: a second Ctrl+S / click while the first save is still running is ignored
+    // (before, two quick presses created two documents).
+    const savingRef = useRef(false);
+    const handleSave = async () => {
+      if (savingRef.current) return;
+      savingRef.current = true;
+      try { await handleSaveNow(); } finally { savingRef.current = false; }
+    };
+
     // Ctrl+S save shortcut (ref-based to avoid stale closure)
     const handleSaveRef = useRef(handleSave);
     handleSaveRef.current = handleSave;
@@ -684,6 +672,7 @@ const CreateQuickSale = () => {
         const onKeyDown = (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 's') {
                 e.preventDefault();
+                if (e.repeat) return;   // holding the keys down must not fire repeated saves
                 if (showForceNewModal || showDeleteModal) return;
                 handleSaveRef.current();
             }
@@ -749,25 +738,10 @@ const CreateQuickSale = () => {
     const [marathiNames, setMarathiNames] = useState({});
     const [isTranslating, setIsTranslating] = useState(false);
 
-    // Printer selection state
-    const [showPrinterModal, setShowPrinterModal] = useState(false);
-    const [printerList, setPrinterList] = useState([]);
-    const [selectedPrinter, setSelectedPrinter] = useState('');
-    const [pendingPDFData, setPendingPDFData] = useState(null);
-    const [isPrinting, setIsPrinting] = useState(false);
+    // Print / Save-as-PDF: one shared behaviour and set of messages for every printable page
+    const pdf = usePdfActions();
 
-    const showPrinterSelection = (pdfResult) => {
-        setPendingPDFData(pdfResult);
-        window.api.invoke('print:listPrinters').then((res) => {
-            setPrinterList(res.success ? res.printers.filter(p => p && p.trim()) : []);
-            setSelectedPrinter('');
-            setShowPrinterModal(true);
-        }).catch(() => {
-            setPrinterList([]);
-            setSelectedPrinter('');
-            setShowPrinterModal(true);
-        });
-    };
+    const showPrinterSelection = (generate) => pdf.openPdf(generate);
 
     const handlePrint = async () => {
         const { roundOff: ro, grandTotal: gt } = calculateGrandTotal();
@@ -831,62 +805,17 @@ const CreateQuickSale = () => {
                 // ─── All names ready — generate PDF ───
                 setMarathiNames(allNames);
                 setIsTranslating(false);
-                const result = generateQuickSalePDF(buildPDFData(allNames));
-                showPrinterSelection(result);
-            } catch (err) {
+                showPrinterSelection((paper) => generateQuickSalePDF({ ...buildPDFData(allNames), paper }));
+            } catch {
                 toast.error('Please connect to the internet to generate Marathi product names.');
                 setPrintMarathi(false);
                 setIsTranslating(false);
             }
         } else {
-            const result = generateQuickSalePDF(buildPDFData());
-            showPrinterSelection(result);
+            showPrinterSelection((paper) => generateQuickSalePDF({ ...buildPDFData(), paper }));
         }
     };
     handlePrintRef.current = handlePrint;
-
-    const handleConfirmPrint = async () => {
-        if (!pendingPDFData) return;
-        setIsPrinting(true);
-        try {
-            const res = await window.api.invoke('print:pdf', {
-                pdfBase64: pendingPDFData.pdfBase64,
-                printerName: selectedPrinter || undefined,
-                fileName: pendingPDFData.fileName,
-            });
-            if (res.success) {
-                toast.success('Print job sent successfully');
-            } else {
-                toast.error(res.error || 'Failed to print');
-            }
-        } catch (err) {
-            toast.error('Print failed: ' + (err.message || 'Unknown error'));
-        } finally {
-            setIsPrinting(false);
-            setShowPrinterModal(false);
-            setPendingPDFData(null);
-        }
-    };
-
-    const handleDownloadPDF = () => {
-        if (!pendingPDFData) return;
-        const byteChars = atob(pendingPDFData.pdfBase64);
-        const byteNumbers = new Array(byteChars.length);
-        for (let i = 0; i < byteChars.length; i++) {
-            byteNumbers[i] = byteChars.charCodeAt(i);
-        }
-        const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${pendingPDFData.fileName}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
-        toast.success('PDF downloaded');
-        setShowPrinterModal(false);
-        setPendingPDFData(null);
-    };
 
     const { roundOff, grandTotal } = calculateGrandTotal();
 
@@ -908,14 +837,14 @@ const CreateQuickSale = () => {
 
             {/* Force New Quick Sale Modal */}
             {showForceNewModal && (
-                <div className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
-                    <div className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4">
+                <div role="presentation" className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
+                    <div role="dialog" aria-modal="true" aria-labelledby="dialog-title-1" tabIndex={-1} className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4 outline-none">
                         <div className="flex items-center justify-center mb-4">
                             <div className="w-12 h-12 bg-yellow-100 rounded-full flex items-center justify-center">
                                 <AlertTriangle className="text-yellow-600" size={24} />
                             </div>
                         </div>
-                        <h2 className="text-xl font-bold text-[#0F172A] text-center mb-2">Unsaved Changes</h2>
+                        <h2 id="dialog-title-1" className="text-xl font-bold text-[#0F172A] text-center mb-2">Unsaved Changes</h2>
                         <p className="text-[#64748B] text-center mb-6">This quick sale has unsaved changes. Creating a new one will discard them.</p>
                         <div className="flex gap-3">
                             <button
@@ -933,16 +862,9 @@ const CreateQuickSale = () => {
 
             {/* Printer Selection Modal */}
             <PrinterSelectionModal
-                isOpen={showPrinterModal}
-                onClose={() => { setShowPrinterModal(false); setPendingPDFData(null); }}
-                printers={printerList}
-                selectedPrinter={selectedPrinter}
-                onSelectPrinter={setSelectedPrinter}
-                onPrint={handleConfirmPrint}
-                onDownload={handleDownloadPDF}
-                isPrinting={isPrinting}
+                {...pdf.modalProps}
                 title="Print Quick Sale"
-                subtitle={pendingPDFData?.fileName || 'Quick Sale'}
+                subtitle={pdf.pending?.fileName || 'Quick Sale'}
             />
 
             {/* Full-Screen Marathi Translation Loader */}
@@ -962,18 +884,17 @@ const CreateQuickSale = () => {
                         <div className="flex items-center gap-4 text-right">
                             <div>
                                 <p className="text-xs font-medium text-[#64748B] uppercase tracking-wider mb-1 text-left">Date</p>
-                                <input
-                                    type="date" value={saleDate}
+                                <DateInput aria-label="Quick sale date" value={saleDate}
                                     onChange={(e) => setSaleDate(e.target.value)}
-                                    className="text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0 w-[125px]"
+                                    className="w-40 text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0"
                                 />
                             </div>
                             <div>
                                 <p className="text-xs font-medium text-[#64748B] uppercase tracking-wider mb-1 text-left">Time</p>
-                                <input
+                                <input aria-label="Quick sale time"
                                     type="time" value={saleTime}
                                     onChange={(e) => setSaleTime(e.target.value)}
-                                    className="text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0 w-[100px]"
+                                    className="w-32 text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0"
                                 />
                             </div>
                         </div>
@@ -984,7 +905,7 @@ const CreateQuickSale = () => {
                 <div className="p-4 sm:p-6 print:hidden">
                     <AddItemForm
                         newItem={newItem} setNewItem={setNewItem} handleAddItem={handleAddItem}
-                        products={products} formErrors={formErrors} productNameInputRef={productNameInputRef}
+                        products={products} formErrors={formErrors} setFormErrors={setFormErrors} productNameInputRef={productNameInputRef}
                     />
                 </div>
 
@@ -992,7 +913,7 @@ const CreateQuickSale = () => {
                 <section className="px-4 sm:px-8 pb-6">
                     <div className="overflow-hidden rounded-xl border border-[#C3C6D7]/10 shadow-sm bg-white">
                         <table className="w-full min-w-[700px] text-left border-collapse">
-                            <thead className="bg-[#F2F4F6] text-[10px] font-extrabold uppercase text-[#434655] tracking-wider">
+                            <thead className="bg-[#F2F4F6] text-[10px] font-semibold uppercase text-[#434655] tracking-wider">
                                 <tr>
                                     <th className="py-4 px-6 w-16 print:py-1 print:px-2 print:text-[10px]">S.No</th>
                                     <th className="py-4 px-6 print:py-1 print:px-2 print:text-[10px]">Item Name</th>
@@ -1021,8 +942,8 @@ const CreateQuickSale = () => {
                                         <td className="py-4 px-6 text-right font-bold text-[#004AC6] print:py-1 print:px-2 text-xs">{formatNumber(item.amount)}</td>
                                         <td className="py-4 px-6 text-center print:hidden">
                                             <div className="flex items-center justify-center gap-2">
-                                                <button onClick={() => handleEditItem(index)} className="cursor-pointer p-1.5 rounded-md text-[#434655] hover:text-[#004AC6] hover:bg-white transition-colors"><Edit size={15} /></button>
-                                                <button onClick={() => handleDeleteItem(index)} className="cursor-pointer p-1.5 rounded-md text-[#434655] hover:text-[#BA1A1A] hover:bg-white transition-colors"><Trash2 size={15} /></button>
+                                                <button aria-label={`Edit item ${item.productName}`} onClick={() => handleEditItem(index)} className="cursor-pointer p-1.5 rounded-md text-[#434655] hover:text-[#004AC6] hover:bg-white transition-colors"><Edit size={15} /></button>
+                                                <button aria-label={`Delete item ${item.productName}`} onClick={() => handleDeleteItem(index)} className="cursor-pointer p-1.5 rounded-md text-[#434655] hover:text-[#BA1A1A] hover:bg-white transition-colors"><Trash2 size={15} /></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -1048,7 +969,7 @@ const CreateQuickSale = () => {
                             {/* Remarks / Notes */}
                             <div>
                                 <div className="flex items-center justify-between mb-2 ml-1">
-                                    <label className="block text-xs font-bold text-[#434655] uppercase">Remarks / Notes</label>
+                                    <label htmlFor="qs-remarks" className="block text-xs font-semibold text-[#434655] uppercase">Remarks / Notes</label>
                                     <label className="flex items-center gap-2 cursor-pointer print:hidden">
                                         <input
                                             type="checkbox"
@@ -1059,7 +980,7 @@ const CreateQuickSale = () => {
                                         <span className="text-xs font-medium text-[#434655]">Private Note — hidden in PDF</span>
                                     </label>
                                 </div>
-                                <textarea
+                                <textarea id="qs-remarks"
                                     value={remark}
                                     onChange={(e) => setRemark(e.target.value)}
                                     className="w-full p-4 bg-white border-none rounded-xl text-sm shadow-sm focus:ring-2 focus:ring-[#004AC6]/10"
@@ -1071,26 +992,11 @@ const CreateQuickSale = () => {
 
                         {/* Right Column (col-span-5) — Calculation Summary */}
                         <div className="col-span-12 md:col-span-5">
-                            <div className="bg-white p-8 rounded-2xl shadow-[0_20px_50px_rgba(25,28,30,0.04)] border border-[#C3C6D7]/10">
-                                <h3 className="text-xs font-extrabold text-[#434655] uppercase tracking-widest mb-6 pb-4 border-b border-[#ECEEF0]">Calculation Summary</h3>
-                                <div className="space-y-4 text-sm">
-                                    <div className="flex justify-between items-center text-[#434655]">
-                                        <span>Subtotal</span>
-                                        <span className="font-semibold text-[#191C1E]">₹ {formatNumber(total)}</span>
-                                    </div>
-                                    <div className="flex justify-between items-center text-[#434655]">
-                                        <span>Round Off</span>
-                                        <span className="text-[#BA1A1A] font-medium">₹ {roundOff.toFixed(2)}</span>
-                                    </div>
-                                    {/* Grand Total */}
-                                    <div className="pt-6 mt-2 border-t border-[#ECEEF0]">
-                                        <div className="flex justify-between items-center">
-                                            <span className="text-sm font-extrabold text-[#191C1E] uppercase">Grand Total</span>
-                                            <span className="text-2xl font-black text-[#004AC6]">₹ {formatIndian(grandTotal)}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                            <CalculationSummary>
+                                <SummaryRow label="Subtotal" strong>₹{formatExact(total)}</SummaryRow>
+                                <SummaryRow label="Round Off" tone="muted">{roundOff > 0 ? '+' : roundOff < 0 ? '−' : ''}₹{formatExact(Math.abs(roundOff))}</SummaryRow>
+                                <GrandTotalRow>₹{formatIndian(grandTotal)}</GrandTotalRow>
+                            </CalculationSummary>
                         </div>
                     </div>
                 </div>
@@ -1101,23 +1007,7 @@ const CreateQuickSale = () => {
                         <div className="col-span-7"></div>
                         <div className="col-span-12 md:col-span-5 space-y-4">
                             {/* Output Preferences */}
-                            <label className="block text-xs font-bold text-[#434655] uppercase mb-2 ml-1">Output Preferences</label>
-                            <div className="bg-white p-6 rounded-xl border border-[#C3C6D7]/10 flex items-start gap-4 shadow-sm">
-                                <div className="bg-[#004AC6] text-white p-2 rounded-lg shrink-0">
-                                    <Languages size={16} />
-                                </div>
-                                <div className="flex-1">
-                                    <label className="flex items-center gap-3 cursor-pointer group mb-1">
-                                        <input
-                                            type="checkbox"
-                                            checked={printMarathi}
-                                            onChange={(e) => setPrintMarathi(e.target.checked)}
-                                            className="w-5 h-5 rounded border-[#C3C6D7] text-[#004AC6] focus:ring-[#004AC6]/20 cursor-pointer"
-                                        />
-                                        <span className="text-sm font-medium text-[#434655] group-hover:text-[#191C1E] transition-colors">Print Product Names in Marathi</span>
-                                    </label>
-                                </div>
-                            </div>
+                            <OutputPreferences printMarathi={printMarathi} onPrintMarathi={setPrintMarathi} />
                         </div>
                     </div>
 
@@ -1128,7 +1018,7 @@ const CreateQuickSale = () => {
                             {(currentQsId && !isNewSale) && (
                                 <button
                                     onClick={() => setShowDeleteModal(true)}
-                                    className="cursor-pointer px-6 py-3 bg-[#DC2626] text-white font-bold text-xs uppercase rounded-xl shadow-lg shadow-[#DC2626]/20 hover:bg-red-700 active:scale-95 transition-all flex items-center gap-2"
+                                    className="cursor-pointer px-6 py-3 bg-[#DC2626] text-white font-semibold text-xs uppercase rounded-xl shadow-lg shadow-[#DC2626]/20 hover:bg-red-700 active:scale-95 transition-all flex items-center gap-2"
                                 >
                                     <Trash2 size={18} />
                                     Delete Quick Sale
@@ -1141,7 +1031,7 @@ const CreateQuickSale = () => {
                             {isDirty ? (
                                 <button
                                     onClick={handleSave}
-                                    className="cursor-pointer px-12 py-3 bg-gradient-to-br from-[#004AC6] to-[#2563EB] text-white font-bold text-xs uppercase rounded-xl shadow-lg shadow-[#004AC6]/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
+                                    className="cursor-pointer px-12 py-3 bg-gradient-to-br from-[#004AC6] to-[#2563EB] text-white font-semibold text-xs uppercase rounded-xl shadow-lg shadow-[#004AC6]/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
                                 >
                                     <Save size={18} />
                                     Save & Confirm
@@ -1150,7 +1040,7 @@ const CreateQuickSale = () => {
                                 <button
                                     onClick={handlePrint}
                                     disabled={isTranslating}
-                                    className={`cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-bold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2 ${isTranslating ? 'opacity-50' : ''}`}
+                                    className={`cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-semibold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2 ${isTranslating ? 'opacity-50' : ''}`}
                                 >
                                     <Printer size={18} />
                                     {isTranslating ? 'Translating...' : 'Print Quick Sale'}
@@ -1163,22 +1053,17 @@ const CreateQuickSale = () => {
 
             {/* ─── Delete Quick Sale Confirmation Modal — Stitch Glass Overlay ─── */}
             {showDeleteModal && (
-                <div
+                <div role="presentation"
                     className="fixed inset-0 z-[100] flex items-center justify-center p-4 print:hidden outline-none"
                     style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="delete-sale-heading"
-                    tabIndex={-1}
-                    ref={deleteModalRef}
                     onKeyDown={(e) => { if (e.key === 'Escape' && !isDeletePending) setShowDeleteModal(false); }}
                     onClick={(e) => { if (e.target === e.currentTarget && !isDeletePending) setShowDeleteModal(false); }}
                 >
-                    <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8">
+                    <div role="dialog" aria-modal="true" aria-labelledby="delete-sale-heading" tabIndex={-1} ref={deleteModalRef} className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 outline-none">
                         <div className="w-12 h-12 rounded-full bg-red-100/50 flex items-center justify-center text-red-600 mb-6 mx-auto">
                             <AlertTriangle size={28} />
                         </div>
-                        <h2 id="delete-sale-heading" className="text-2xl font-extrabold text-[#0F172A] tracking-tight mb-3 text-center">
+                        <h2 id="delete-sale-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3 text-center">
                             Delete Quick Sale?
                         </h2>
                         <p className="text-[#434655] leading-relaxed mb-8 text-center">

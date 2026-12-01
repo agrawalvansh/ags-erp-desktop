@@ -1,14 +1,23 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Printer, Plus, Trash2, Save, Edit, AlertTriangle, Languages, CircleX, ArrowLeft, Calculator, SquarePen } from 'lucide-react';
+import { Printer, Plus, Trash2, Save, Edit, AlertTriangle, CircleX, ArrowLeft, Calculator } from 'lucide-react';
 import { useParams, useNavigate, useLocation, useBlocker } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
+import FieldError, { inputClass } from '../../components/FieldError';
+import WholeNumberInput from '../../components/WholeNumberInput';
+import RateInput from '../../components/RateInput';
+import { formatWhole, formatExact, formatRate } from '../../utils/formatMoney';
 import { Search } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import PageLoader from '../../components/PageLoader';
 import RecordNotFound from '../../components/RecordNotFound';
 import NavigationWarningModal from '../../components/NavigationWarningModal';
-import { getLocalDateString } from '../../utils/dateUtils';
+import { getLocalDateString, formatDMY } from '../../utils/dateUtils';
 import PrinterSelectionModal from '../../components/PrinterSelectionModal';
+import usePdfActions from '../../hooks/usePdfActions';
+import CalculationSummary, { SummaryRow, GrandTotalRow, BalanceCallout } from '../../components/CalculationSummary';
+import OutputPreferences from '../../components/OutputPreferences';
+import PaymentStatusBadge from '../../components/PaymentStatusBadge';
+import PaymentHistoryCard from './PaymentHistoryCard';
 import { generateInvoicePDF } from './generateInvoicePDF';
 import WeightCalculator from '../../utils/WeightCalculator';
 import {
@@ -20,10 +29,17 @@ import {
   sortProducts
 } from '../../utils/productUtils';
 import SelectDropdown from '../../components/SelectDropdown';
+// A-01: single source of truth for invoice money maths (shared with the backend)
+import { calcInvoiceTotals, lineAmount, formatAmount } from '../../../shared/invoiceTotals';
+import DateInput from '../../components/DateInput';
 
 // Add Item Form Component
 // Improved Add Item Form Component
-const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, productNameInputRef, onProductSelected, isSubmitting }) => {
+const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, setFormErrors, productNameInputRef, onProductSelected, isSubmitting }) => {
+  const dropError = (key) => setFormErrors((prev) => { if (!prev[key]) return prev; const { [key]: _gone, ...rest } = prev; return rest; });
+  useEffect(() => { dropError('productName'); }, [newItem.productName]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dropError('quantity'); }, [newItem.quantity]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dropError('sellingPrice'); }, [newItem.sellingPrice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showProdDropdown, setShowProdDropdown] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [showWeightCalc, setShowWeightCalc] = useState(false);
@@ -128,10 +144,10 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
         <h2 className="text-sm font-bold text-[#191C1E] uppercase tracking-tight">Add New Item</h2>
       </div>
 
-      <div className="grid grid-cols-12 gap-3 items-end">
+      <div className="grid grid-cols-12 gap-3 items-start">
         {/* Product Name — col-span-4 */}
         <div className="col-span-12 md:col-span-4 relative" ref={prodWrapperRef}>
-          <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Product Name</label>
+          <label htmlFor="inv-product" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Product Name</label>
           <div className="relative">
             <input
               ref={productNameInputRef}
@@ -148,7 +164,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                 setHighlightedIndex(0);
               }}
               onKeyDown={handleKeyDown}
-              className={`w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all pr-10 ${formErrors.productName ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
+              className={inputClass(!!formErrors.productName, 'pr-10')} role="combobox" id="inv-product" aria-invalid={formErrors.productName ? true : undefined} aria-describedby={formErrors.productName ? 'inv-product-error' : undefined}
               placeholder="Search product..."
               aria-autocomplete="list"
               aria-expanded={showProdDropdown}
@@ -197,7 +213,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                         {p.size && <span className="text-xs text-[#434655] mt-0.5">{p.size}</span>}
                       </div>
                       <span className="text-xs font-semibold text-[#434655]">
-                        ₹{(() => { const v = parseFloat(p.selling_price ?? p.sellingPrice ?? 0); return Number.isInteger(v) ? v.toString() : v.toFixed(2); })()}
+                        ₹{formatRate(p.selling_price ?? p.sellingPrice ?? 0)}
                       </span>
                     </button>
                   ))
@@ -210,20 +226,15 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
               </div>
             )}
           </div>
-          <div className="h-5">
-            {formErrors.productName && (
-              <p className="text-xs text-[#BA1A1A] flex items-center mt-0.5">
-                <AlertCircle size={14} className="mr-1" />
-                {formErrors.productName}
-              </p>
-            )}
-          </div>
+          <div className="min-h-[1.25rem]">
+<FieldError id="inv-product-error">{formErrors.productName}</FieldError>
+</div>
         </div>
 
         {/* Size — col-span-2 */}
         <div className="col-span-6 md:col-span-2">
-          <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Size / Variant</label>
-          <input
+          <label htmlFor="invoice-size-variant" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Size / Variant</label>
+          <input id="invoice-size-variant"
             ref={sizeInputRef}
             type="text"
             value={newItem.size || ''}
@@ -239,7 +250,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
           <div className="grid grid-cols-5 gap-2">
             {/* Qty (40%) */}
             <div className="col-span-2">
-              <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Qty</label>
+              <label htmlFor="inv-qty" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Qty</label>
               <div className="relative">
                 <input
                   ref={quantityInputRef}
@@ -249,11 +260,11 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                   value={newItem.quantity}
                   onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value })}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!isSubmitting) handleAddItem(); } }}
-                  className={`w-full py-2.5 px-3 pr-8 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all ${formErrors.quantity ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
+                  className={inputClass(!!formErrors.quantity, 'pr-8')} id="inv-qty" aria-invalid={formErrors.quantity ? true : undefined} aria-describedby={formErrors.quantity ? 'inv-qty-error' : undefined}
                   placeholder="0"
                 />
                 {/* Weight Calculator trigger */}
-                <button
+                <button aria-label="Open the multi-weight calculator"
                   type="button"
                   onClick={() => setShowWeightCalc(true)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-[#E6E8EA] text-[#434655] hover:text-[#004AC6] transition-colors cursor-pointer"
@@ -272,7 +283,10 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                   }}
                 />
               </div>
-            </div>
+            <div className="min-h-[1.25rem]">
+<FieldError id="inv-qty-error">{formErrors.quantity}</FieldError>
+</div>
+</div>
 
             {/* Unit (20%) */}
             <div className="col-span-1">
@@ -287,52 +301,27 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
 
             {/* Rate (40%) */}
             <div className="col-span-2">
-              <label className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1">Rate (₹)</label>
+              <label htmlFor="inv-rate" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Rate (₹)</label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#434655] text-xs font-bold">₹</span>
-                <input
+                <RateInput
                   ref={rateInputRef}
-                  type="number"
-                  min="1"
-                  step="1"
                   value={newItem.sellingPrice}
                   onChange={(e) => setNewItem({ ...newItem, sellingPrice: e.target.value })}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!isSubmitting) handleAddItem(); } }}
-                  className={`w-full pl-7 py-2.5 pr-2 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all ${formErrors.sellingPrice ? 'ring-2 ring-[#BA1A1A]/30' : ''}`}
-                  placeholder="0.00"
+                  className={inputClass(!!formErrors.sellingPrice, 'pl-7 pr-2')} id="inv-rate" aria-invalid={formErrors.sellingPrice ? true : undefined} aria-describedby={formErrors.sellingPrice ? 'inv-rate-error' : undefined}
+                  placeholder="0"
                 />
-                {newItem.code && (newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt) && (
+                {!formErrors.sellingPrice && newItem.code && (newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt) && (
                   <p className="absolute left-1 top-full mt-1 text-[10px] text-[#64748B] font-semibold whitespace-nowrap">
-                    Updated: {(() => {
-                      const rawDate = newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt;
-                      if (!rawDate) return '—';
-                      try {
-                        const d = new Date(rawDate);
-                        if (!isNaN(d.getTime())) {
-                          return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-                        }
-                      } catch {}
-                      return '—';
-                    })()}
+                    Updated: {formatDMY(newItem.originalProduct?.updated_at || newItem.originalProduct?.updatedAt) || '—'}
                   </p>
                 )}
               </div>
-            </div>
-          </div>
-
-          <div className="h-5 flex gap-4 mt-0.5">
-            {formErrors.quantity && (
-              <p className="text-xs text-[#BA1A1A] flex items-center truncate" title={formErrors.quantity}>
-                <AlertCircle size={14} className="mr-1 flex-shrink-0" />
-                <span className="truncate">{formErrors.quantity}</span>
-              </p>
-            )}
-            {formErrors.sellingPrice && (
-              <p className="text-xs text-[#BA1A1A] flex items-center truncate" title={formErrors.sellingPrice}>
-                <AlertCircle size={14} className="mr-1 flex-shrink-0" />
-                <span className="truncate">{formErrors.sellingPrice}</span>
-              </p>
-            )}
+            <div className="min-h-[1.25rem]">
+<FieldError id="inv-rate-error">{formErrors.sellingPrice}</FieldError>
+</div>
+</div>
           </div>
         </div>
 
@@ -340,6 +329,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
 
         {/* Add Button — col-span-2 */}
         <div className="col-span-12 md:col-span-2 md:col-start-11">
+          <span className="block text-[10px] mb-1.5 invisible" aria-hidden="true">&nbsp;</span>
           <button
             onClick={handleAddItem}
             disabled={isSubmitting}
@@ -354,6 +344,21 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
     </div>
   );
 };
+// Packing / Freight / Riksha are whole rupees and never negative.
+// (If a decimal ever arrives, e.g. pasted, it is simply added — the total is rounded once at the end.)
+const ChargeInput = ({ value, onChange, label }) => (
+  <div className="relative w-28">
+    <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-xs font-semibold text-[#64748B]" aria-hidden="true">₹</span>
+    <WholeNumberInput
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full rounded-lg border border-[#C3C6D7] bg-white py-1.5 pl-6 pr-2 text-right text-sm font-medium tabular-nums outline-none transition-colors focus:border-[#004AC6] focus:ring-2 focus:ring-[#004AC6]/15"
+      placeholder="0"
+    />
+  </div>
+);
+
 const Invoice = () => {
   const wrapperRef = useRef(null);
   const printRef = useRef(null);
@@ -387,11 +392,11 @@ const Invoice = () => {
   const [invoiceDate, setInvoiceDate] = useState(getLocalDateString());
   const [customInvoiceNo, setCustomInvoiceNo] = useState('');
   const [formErrors, setFormErrors] = useState({});
-  const [isEditing, setIsEditing] = useState(false);
+  const [, setIsEditing] = useState(false);
   const [isSaved, setIsSaved] = useState(true); // Start with true to show Print by default
   const [currentInvoiceId, setCurrentInvoiceId] = useState(invoiceNo || '');
   const [editIndex, setEditIndex] = useState(-1);
-  const [showNavigationWarning, setShowNavigationWarning] = useState(false);
+  const [showNavigationWarning] = useState(false);
   const [showCustUpdateModal, setShowCustUpdateModal] = useState(false);
   const pendingSaveRef = useRef(false);
   const custActionRef = useRef(false); // Prevent new-customer modal when selecting/clearing
@@ -403,6 +408,8 @@ const Invoice = () => {
 
   // Payment/Advance state (create flow — single optional payment)
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [paidError, setPaidError] = useState('');
+  const [payAmountError, setPayAmountError] = useState('');
   const [paymentType, setPaymentType] = useState('Cash');
   const [paymentDate, setPaymentDate] = useState(getLocalDateString());
   const PAYMENT_TYPES = ['Cash', 'UPI', 'Transfer', 'RTGS'];
@@ -420,6 +427,7 @@ const Invoice = () => {
     payment_date: getLocalDateString(),
     remark: ''
   });
+  useEffect(() => { setPayAmountError(''); }, [showPaymentForm, editingPayment]); // a reopened form never shows an old message
   const [paymentDueDays, setPaymentDueDays] = useState(0);
 
   // Time field state
@@ -540,11 +548,8 @@ const Invoice = () => {
   }, []);
 
   // Helper Functions
-  const formatNumber = (value) => {
-    const num = parseFloat(value) || 0;
-    if (Number.isInteger(num)) return num.toString();
-    return num.toFixed(2);
-  };
+  // whole numbers plain; otherwise 2–3 decimals (line amounts are exact to 3 decimals)
+  const formatNumber = (value) => formatAmount(parseFloat(value) || 0);
 
   const formatQty = (val) => {
     const n = parseFloat(val) || 0;
@@ -552,22 +557,10 @@ const Invoice = () => {
     return n.toFixed(3);
   };
 
-  const formatIndian = (num) => {
-    const n = Number(num);
-    if (isNaN(n)) return '0';
-    return n.toLocaleString('en-IN');
-  };
-
+  // Same function the backend uses to store invoices.grand_total → screen == PDF == ledger
   const calculateGrandTotal = () => {
-    const subtotal = total + parseFloat(packing || 0) + parseFloat(freight || 0) + parseFloat(riksha || 0);
-    const roundedTotal = Math.round(subtotal);
-    const roundOff = roundedTotal - subtotal;
-
-    return {
-      subtotal,
-      roundOff,
-      grandTotal: roundedTotal
-    };
+    const { subtotal, roundOff, grandTotal } = calcInvoiceTotals({ items: invoiceItems, packing, freight, riksha });
+    return { subtotal, roundOff, grandTotal };
   };
 
   // Reset state when navigating to /invoice without an invoiceNo (new invoice)
@@ -626,10 +619,17 @@ const Invoice = () => {
     fetchInitialData();
   }, [invoiceNo]);
 
-  // Load existing invoice if editing
+  // Load existing invoice if editing.
+  // E-02: the invoice is loaded ONCE per invoice number (plus once more when the Price List arrives, to fill size / packing).
+  // Before, every change of the `products` list — e.g. after adding a line with a new product — re-fetched the invoice and
+  // replaced the lines and the header the user was editing.
+  const loadedKeyRef = useRef('');
   useEffect(() => {
     setNotFound(false);
     if (invoiceNo) {
+      const loadKey = `${invoiceNo}|${products.length > 0 ? 'catalog' : 'no-catalog'}`;
+      if (loadedKeyRef.current === loadKey) return;
+      loadedKeyRef.current = loadKey;
       const fetchInvoice = async () => {
         try {
           const inv = await window.api.getInvoice(invoiceNo);
@@ -662,7 +662,7 @@ const Invoice = () => {
               quantity,               // keep numeric text only
               packingType: prod.packing_type || item.packing_type || '',
               sellingPrice: parseFloat(item.selling_price).toFixed(3),
-              amount: (item.quantity * item.selling_price).toFixed(3),
+              amount: lineAmount(item.quantity, item.selling_price).toFixed(3),
             };
           });
 
@@ -718,15 +718,14 @@ const Invoice = () => {
         }
       };
       fetchInvoice();
+    } else {
+      loadedKeyRef.current = '';   // a new / blank invoice: coming back to a saved one must load it again
     }
   }, [invoiceNo, products]);
 
   // Calculate total whenever items change
   useEffect(() => {
-    const sum = invoiceItems.reduce((acc, item) => {
-      return acc + (parseFloat(item.amount) || 0);
-    }, 0);
-    setTotal(sum);
+    setTotal(calcInvoiceTotals({ items: invoiceItems }).itemsTotal);
   }, [invoiceItems]);
 
   // Click outside handler for dropdowns
@@ -784,19 +783,21 @@ const Invoice = () => {
   // Handler Functions
   const validateForm = () => {
     const errors = {};
-    if (!newItem.productName) errors.productName = 'Product is required';
+    if (!newItem.productName) errors.productName = 'Select or type a product';
     if (!newItem.quantity) {
-      errors.quantity = 'Quantity is required';
-    } else if (parseFloat(newItem.quantity) <= 0) {
-      errors.quantity = 'Please enter valid quantity';
+      errors.quantity = 'Enter a quantity';
+    } else if (!(parseFloat(newItem.quantity) > 0)) {
+      errors.quantity = 'Must be above 0';
     }
     if (!newItem.sellingPrice) {
-      errors.sellingPrice = 'Price is required';
-    } else if (parseFloat(newItem.sellingPrice) <= 0) {
-      errors.sellingPrice = 'Please enter selling price';
+      errors.sellingPrice = 'Enter a rate';
+    } else if (!(parseFloat(newItem.sellingPrice) > 0)) {
+      errors.sellingPrice = 'Must be above 0';
     }
 
     setFormErrors(errors);
+    const firstBad = ['productName', 'quantity', 'sellingPrice'].find((k) => errors[k]);
+    if (firstBad) document.getElementById({ productName: 'inv-product', quantity: 'inv-qty', sellingPrice: 'inv-rate' }[firstBad])?.focus();
     return Object.keys(errors).length === 0;
   };
 
@@ -809,16 +810,7 @@ const Invoice = () => {
     const quantity = parseFloat(newItem.quantity);
     const sellingPrice = parseFloat(newItem.sellingPrice);
 
-    if (isNaN(quantity) || quantity <= 0) {
-      toast.error('Please enter valid quantity');
-      return;
-    }
-    if (isNaN(sellingPrice) || sellingPrice <= 0) {
-      toast.error('Please enter selling price');
-      return;
-    }
-
-    const amount = quantity * sellingPrice;
+    const amount = lineAmount(quantity, sellingPrice);
 
     // Check if user selected an existing product and then modified the name/size
     const originalProduct = newItem.originalProduct;
@@ -1096,8 +1088,10 @@ const Invoice = () => {
 
     // Validate payment amount
     const payAmt = parseFloat(paymentAmount || 0);
-    if (payAmt < 0) {
-      toast.error('Payment amount must be positive');
+    const paidProblem = (!Number.isFinite(payAmt) || payAmt < 0) ? 'Cannot be negative' : (!Number.isInteger(payAmt) ? 'Whole rupees only' : '');
+    if (paidProblem) {
+      setPaidError(paidProblem);
+      document.getElementById('inv-paid')?.focus();
       return;
     }
 
@@ -1146,7 +1140,7 @@ const Invoice = () => {
     }
   };
 
-  const performInvoiceSave = async () => {
+  const performInvoiceSaveNow = async () => {
     // Always stamp current time on save
     const currentTime = new Date().toTimeString().slice(0, 5);
     setInvoiceTime(currentTime);
@@ -1212,6 +1206,15 @@ const Invoice = () => {
     }
   };
 
+  // Double-submit guard: a second Ctrl+S / click while the first save is still running is ignored
+  // (before, two quick presses created two documents).
+  const savingRef = useRef(false);
+  const performInvoiceSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try { await performInvoiceSaveNow(); } finally { savingRef.current = false; }
+  };
+
   // Ctrl+S save shortcut (ref-based to avoid stale closure)
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -1219,6 +1222,7 @@ const Invoice = () => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
+        if (e.repeat) return;   // holding the keys down must not fire repeated saves
         // Don't save if a modal/popup requiring input is active
         if (showForceNewModal || showNavigationWarning || showNewCustModal || showCustUpdateModal || showDeleteModal) return;
         handleSaveRef.current();
@@ -1271,7 +1275,7 @@ const Invoice = () => {
       setShowDeleteModal(false);
       toast.success('Invoice deleted successfully');
       // Navigate to create new invoice after short delay
-      setTimeout(() => { navigate('/invoice'); }, 500);
+      setTimeout(() => { navigate(location.state?.fromAccount || '/invoice'); }, 500);
     } catch (err) {
       console.error('Error deleting invoice:', err);
       toast.error('Failed to delete invoice');
@@ -1302,7 +1306,8 @@ const Invoice = () => {
     isPaymentSubmittingRef.current = true;
     try {
       const amt = parseFloat(payForm.payment_amount);
-      if (!amt || amt <= 0) { toast.error('Enter a valid amount'); return; }
+      const amtProblem = (!amt || amt <= 0) ? 'Enter an amount above 0' : (!Number.isInteger(amt) ? 'Whole rupees only' : '');
+      if (amtProblem) { setPayAmountError(amtProblem); document.getElementById('inv-pay-amount')?.focus(); return; }
 
       if (editingPayment) {
         const res = await window.api.invoiceUpdatePayment({
@@ -1328,6 +1333,9 @@ const Invoice = () => {
       setEditingPayment(null);
       // Reload invoice to refresh payment list and status
       await loadInvoice(currentInvoiceId);
+    } catch (err) {
+      console.error('Error saving payment:', err);
+      toast.error('An error occurred while saving the payment. Please try again.');
     } finally {
       isPaymentSubmittingRef.current = false; // C8: always release lock
     }
@@ -1346,12 +1354,8 @@ const Invoice = () => {
   const [marathiNames, setMarathiNames] = useState({}); // code -> marathi_name
   const [isTranslating, setIsTranslating] = useState(false);
 
-  // Printer selection state
-  const [showPrinterModal, setShowPrinterModal] = useState(false);
-  const [printerList, setPrinterList] = useState([]);
-  const [selectedPrinter, setSelectedPrinter] = useState('');
-  const [pendingPDFData, setPendingPDFData] = useState(null);
-  const [isPrinting, setIsPrinting] = useState(false);
+  // Print / Save-as-PDF: one shared behaviour and set of messages for every printable page
+  const pdf = usePdfActions();
 
   const handlePrint = async () => {
     const { roundOff: ro, grandTotal: gt } = calculateGrandTotal();
@@ -1380,19 +1384,7 @@ const Invoice = () => {
       isPrivateNote,
     });
 
-    const showPrinterSelection = (pdfResult) => {
-      setPendingPDFData(pdfResult);
-      // Fetch available printers
-      window.api.invoke('print:listPrinters').then((res) => {
-        setPrinterList(res.success ? res.printers.filter(p => p && p.trim()) : []);
-        setSelectedPrinter(''); // default printer
-        setShowPrinterModal(true);
-      }).catch(() => {
-        setPrinterList([]);
-        setSelectedPrinter('');
-        setShowPrinterModal(true);
-      });
-    };
+    const showPrinterSelection = (generate) => pdf.openPdf(generate);
 
     if (printMarathi) {
       const codes = invoiceItems.map(i => i.code || i.product_code).filter(Boolean);
@@ -1444,63 +1436,17 @@ const Invoice = () => {
         // Step 3: All names ready — generate PDF
         setMarathiNames(allNames);
         setIsTranslating(false);
-        const result = generateInvoicePDF(buildPDFData(allNames));
-        showPrinterSelection(result);
+        showPrinterSelection((paper) => generateInvoicePDF({ ...buildPDFData(allNames), paper }));
       } catch {
         toast.error('Please connect to the internet to generate Marathi product names.');
         setPrintMarathi(false);
         setIsTranslating(false);
       }
     } else {
-      const result = generateInvoicePDF(buildPDFData());
-      showPrinterSelection(result);
+      showPrinterSelection((paper) => generateInvoicePDF({ ...buildPDFData(), paper }));
     }
   };
   handlePrintRef.current = handlePrint;
-  const handleConfirmPrint = async () => {
-    if (!pendingPDFData) return;
-    setIsPrinting(true);
-    try {
-      const res = await window.api.invoke('print:pdf', {
-        pdfBase64: pendingPDFData.pdfBase64,
-        printerName: selectedPrinter || undefined,
-        fileName: pendingPDFData.fileName,
-      });
-      if (res.success) {
-        toast.success('Print job sent successfully');
-      } else {
-        toast.error(res.error || 'Failed to print');
-      }
-    } catch (err) {
-      toast.error('Print failed: ' + (err.message || 'Unknown error'));
-    } finally {
-      setIsPrinting(false);
-      setShowPrinterModal(false);
-      setPendingPDFData(null);
-    }
-  };
-
-  const handleDownloadPDF = () => {
-    if (!pendingPDFData) return;
-    // Convert base64 to blob and download
-    const byteChars = atob(pendingPDFData.pdfBase64);
-    const byteNumbers = new Array(byteChars.length);
-    for (let i = 0; i < byteChars.length; i++) {
-      byteNumbers[i] = byteChars.charCodeAt(i);
-    }
-    const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${pendingPDFData.fileName}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
-    toast.success('PDF downloaded');
-    setShowPrinterModal(false);
-    setPendingPDFData(null);
-  };
-
   if (notFound) {
     return (
       <RecordNotFound
@@ -1520,14 +1466,14 @@ const Invoice = () => {
 
       {/* Force New Invoice Modal — shown when clicking Estimate in nav with unsaved changes */}
       {showForceNewModal && (
-        <div className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
-          <div className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4">
+        <div role="presentation" className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="dialog-title-3" tabIndex={-1} className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4 outline-none">
             <div className="flex items-center justify-center mb-4">
               <div className="w-12 h-12 bg-yellow-100 rounded-full flex items-center justify-center">
                 <AlertTriangle className="text-yellow-600" size={24} />
               </div>
             </div>
-            <h2 className="text-xl font-bold text-[#0F172A] text-center mb-2">
+            <h2 id="dialog-title-3" className="text-xl font-bold text-[#0F172A] text-center mb-2">
               Unsaved Changes
             </h2>
             <p className="text-[#64748B] text-center mb-6">
@@ -1553,14 +1499,14 @@ const Invoice = () => {
 
       {/* Customer Update Confirmation Modal */}
       {showCustUpdateModal && (
-        <div className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
-          <div className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4">
+        <div role="presentation" className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="dialog-title-2" tabIndex={-1} className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4 outline-none">
             <div className="flex items-center justify-center mb-4">
               <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
                 <AlertTriangle className="text-[#2563EB]" size={24} />
               </div>
             </div>
-            <h2 className="text-xl font-bold text-[#0F172A] text-center mb-2">
+            <h2 id="dialog-title-2" className="text-xl font-bold text-[#0F172A] text-center mb-2">
               Update Customer Profile?
             </h2>
             <p className="text-[#64748B] text-center mb-6">
@@ -1586,14 +1532,14 @@ const Invoice = () => {
 
       {/* New Customer Modal — shown when typed name doesn't match any DB customer */}
       {showNewCustModal && (
-        <div className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
-          <div className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4 w-full">
+        <div role="presentation" className="fixed inset-0 flex items-center justify-center z-[100] print:hidden" style={{ background: 'rgba(255, 255, 255, 0.7)', backdropFilter: 'blur(8px)' }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="dialog-title-1" tabIndex={-1} className="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4 w-full outline-none">
             <div className="flex items-center justify-center mb-4">
               <div className="w-12 h-12 bg-amber-50 rounded-full flex items-center justify-center">
                 <AlertTriangle className="text-amber-500" size={24} />
               </div>
             </div>
-            <h2 className="text-xl font-bold text-[#0F172A] text-center mb-2">
+            <h2 id="dialog-title-1" className="text-xl font-bold text-[#0F172A] text-center mb-2">
               Customer Not Found
             </h2>
             <p className="text-[#64748B] text-center mb-1">
@@ -1602,7 +1548,7 @@ const Invoice = () => {
 
             {similarCustomers.length > 0 && (
               <div className="mt-4 mb-2">
-                <p className="text-xs font-bold text-[#434655] uppercase tracking-wider mb-2">Did you mean one of these?</p>
+                <p className="text-xs font-semibold text-[#434655] uppercase tracking-wider mb-2">Did you mean one of these?</p>
                 <div className="max-h-36 overflow-y-auto rounded-lg border border-[#E2E8F0]">
                   {similarCustomers.map((c) => (
                     <button
@@ -1648,16 +1594,9 @@ const Invoice = () => {
 
       {/* Printer Selection Modal */}
       <PrinterSelectionModal
-        isOpen={showPrinterModal}
-        onClose={() => { setShowPrinterModal(false); setPendingPDFData(null); }}
-        printers={printerList}
-        selectedPrinter={selectedPrinter}
-        onSelectPrinter={setSelectedPrinter}
-        onPrint={handleConfirmPrint}
-        onDownload={handleDownloadPDF}
-        isPrinting={isPrinting}
+        {...pdf.modalProps}
         title="Print Invoice"
-        subtitle={pendingPDFData?.fileName || 'Estimate'}
+        subtitle={pdf.pending?.fileName || 'Estimate'}
       />
 
       {/* Full-Screen Marathi Translation Loader */}
@@ -1685,30 +1624,14 @@ const Invoice = () => {
               )}
               <p className="text-xs font-medium text-[#64748B] uppercase tracking-wider">Reference</p>
               <p className="text-sm font-bold text-[#2563EB]">{customInvoiceNo || '...'}</p>
-              {currentInvoiceId && invoiceStatus && (
-                <span className={`
-                  mt-1 inline-block px-2.5 py-1 rounded-full text-xs font-bold
-                  ${invoiceStatus === 'paid'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : invoiceStatus === 'partially_paid'
-                      ? 'bg-amber-100 text-amber-700'
-                      : invoiceStatus === 'overdue'
-                        ? 'bg-red-100 text-[#BA1A1A]'
-                        : 'bg-blue-100 text-blue-700'}
-                `}>
-                  {invoiceStatus === 'awaiting_payment' ? 'Awaiting Payment'
-                    : invoiceStatus === 'partially_paid' ? 'Partially Paid'
-                      : invoiceStatus === 'paid' ? 'Paid'
-                        : 'Overdue'}
-                </span>
-              )}
+              {currentInvoiceId && invoiceStatus && <PaymentStatusBadge status={invoiceStatus} className="mt-1" />}
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-[#0F172A] tracking-wide">ESTIMATE</h1>
             <div className="flex items-center gap-4 text-right">
               {customerId && (
                 <div className="print:hidden">
                   <p className="text-xs font-medium text-[#64748B] uppercase tracking-wider mb-1 text-left">Due Days</p>
-                  <input
+                  <input aria-label="Due days"
                     type="number"
                     min={0}
                     value={paymentDueDays}
@@ -1719,20 +1642,19 @@ const Invoice = () => {
               )}
               <div>
                 <p className="text-xs font-medium text-[#64748B] uppercase tracking-wider mb-1 text-left">Date</p>
-                <input
-                  type="date"
+                <DateInput aria-label="Estimate date"
                   value={invoiceDate}
                   onChange={(e) => setInvoiceDate(e.target.value)}
-                  className="text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0 w-[125px]"
+                  className="w-40 text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0"
                 />
               </div>
               <div>
                 <p className="text-xs font-medium text-[#64748B] uppercase tracking-wider mb-1 text-left">Time</p>
-                <input
+                <input aria-label="Estimate time"
                   type="time"
                   value={invoiceTime}
                   onChange={(e) => setInvoiceTime(e.target.value)}
-                  className="text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0 w-[100px]"
+                  className="w-32 text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-2 py-1 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent print:border-none print:bg-transparent print:p-0"
                 />
               </div>
             </div>
@@ -1744,10 +1666,10 @@ const Invoice = () => {
           <div className="bg-white p-6 rounded-xl shadow-sm border border-[#C3C6D7]/10 flex flex-wrap gap-6 items-end">
             {/* Customer Search */}
             <div className="flex-1 min-w-[280px] relative" ref={wrapperRef}>
-              <label className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Customer Search</label>
+              <label htmlFor="invoice-customer-search" className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Customer Search</label>
               <div className="relative group">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#434655]" size={16} />
-                <input
+                <input role="combobox" aria-autocomplete="list" aria-expanded={showCustDropdown} aria-controls="inv-cust-list" aria-activedescendant={showCustDropdown && highlightedCustIndex >= 0 ? `inv-cust-opt-${highlightedCustIndex}` : undefined} id="invoice-customer-search"
                   type="text"
                   value={buyer}
                   onFocus={() => { setShowCustDropdown(true); setHighlightedCustIndex(0); }}
@@ -1787,6 +1709,7 @@ const Invoice = () => {
                     type="button"
                     tabIndex={-1}
                     onClick={() => { custActionRef.current = true; setBuyer(''); setCustomerId(''); setAddress(''); setMobileNo(''); }}
+                    aria-label="Clear customer"
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-[#434655] hover:text-red-500 cursor-pointer transition-colors"
                   >
                     <CircleX size={16} />
@@ -1794,12 +1717,16 @@ const Invoice = () => {
                 )}
               </div>
               {showCustDropdown && (
-                <ul className="absolute z-50 w-full mt-1 bg-white border border-[#C3C6D7]/30 rounded-lg shadow-lg overflow-y-auto" style={{ maxHeight: '9rem' }}>
+                <ul id="inv-cust-list" role="listbox" aria-label="Matching customers" className="absolute z-50 w-full mt-1 bg-white border border-[#C3C6D7]/30 rounded-lg shadow-lg overflow-y-auto" style={{ maxHeight: '9rem' }}>
                   {customers
                     .filter((c) => c.name.toLowerCase().includes(buyer.toLowerCase()))
                     .map((c, idx) => (
+                      // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- combobox option: keyboard use is on the search box (Arrow keys + Enter, aria-activedescendant); this click is for the mouse
                       <li
                         key={c.customer_id}
+                        id={`inv-cust-opt-${idx}`}
+                        role="option"
+                        aria-selected={highlightedCustIndex === idx}
                         data-inv-cust-index={idx}
                         className={`px-4 py-3 cursor-pointer text-sm transition-colors ${highlightedCustIndex === idx ? 'bg-[#EFF6FF]' : 'hover:bg-[#EFF6FF]'}`}
                         onClick={() => handleSelectCustomer(c)}
@@ -1809,7 +1736,7 @@ const Invoice = () => {
                       </li>
                     ))}
                   {customers.filter((c) => c.name.toLowerCase().includes(buyer.toLowerCase())).length === 0 && (
-                    <li className="px-4 py-3 text-[#434655] text-sm">No customers found</li>
+                    <li role="option" aria-disabled="true" aria-selected="false" className="px-4 py-3 text-[#434655] text-sm">No customers found</li>
                   )}
                 </ul>
               )}
@@ -1817,8 +1744,8 @@ const Invoice = () => {
 
             {/* Mobile Number */}
             <div className="w-48">
-              <label className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Mobile Number</label>
-              <input
+              <label htmlFor="invoice-mobile-number" className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Mobile Number</label>
+              <input id="invoice-mobile-number"
                 type="text"
                 value={mobileNo}
                 onChange={(e) => setMobileNo(e.target.value)}
@@ -1829,8 +1756,8 @@ const Invoice = () => {
 
             {/* Address */}
             <div className="flex-[2] min-w-[320px]">
-              <label className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Shipping Address</label>
-              <input
+              <label htmlFor="invoice-shipping-address" className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Shipping Address</label>
+              <input id="invoice-shipping-address"
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
@@ -1857,7 +1784,7 @@ const Invoice = () => {
               setNewItem={setNewItem}
               handleAddItem={handleAddItem}
               products={products}
-              formErrors={formErrors}
+              formErrors={formErrors} setFormErrors={setFormErrors}
               productNameInputRef={productNameInputRef}
               onProductSelected={() => { }}
               isSubmitting={isAddingItemRef.current}
@@ -1869,7 +1796,7 @@ const Invoice = () => {
         <section className="px-4 sm:px-8 pb-6">
           <div className="overflow-hidden rounded-xl border border-[#C3C6D7]/10 shadow-sm bg-white">
             <table className="w-full min-w-[700px] text-left">
-              <thead className="bg-[#F2F4F6] text-[10px] font-extrabold uppercase text-[#434655] tracking-wider">
+              <thead className="bg-[#F2F4F6] text-[10px] font-semibold uppercase text-[#434655] tracking-wider">
                 <tr>
                   <th className="py-4 px-6 w-16">S.No</th>
                   <th className="py-4 px-6">Item Name</th>
@@ -1942,31 +1869,34 @@ const Invoice = () => {
               {/* Payment Details — CREATE flow: single optional payment */}
               {isNewInvoice && (
                 <div className="print:hidden">
-                  <label className="block text-xs font-bold text-[#434655] uppercase mb-2 ml-1">Payment Details</label>
+                  <h3 className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Payment Details</h3>
                   <div className="bg-white p-6 rounded-xl border border-[#C3C6D7]/10 grid grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-[10px] text-[#434655] font-bold mb-1">Paid Amount</label>
-                      <input
-                        type="number"
+                      <label htmlFor="inv-paid" className="block text-[10px] text-[#434655] font-bold mb-1">Paid Amount</label>
+                      <WholeNumberInput
+                        id="inv-paid"
                         value={paymentAmount}
-                        onChange={(e) => setPaymentAmount(e.target.value)}
-                        className="w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm font-bold text-[#004AC6] focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all"
-                        placeholder="₹ 0.00"
-                        min="0"
+                        onChange={(e) => { setPaymentAmount(e.target.value); setPaidError(''); }}
+                        aria-invalid={paidError ? true : undefined}
+                        aria-describedby={paidError ? 'inv-paid-error' : undefined}
+                        className={inputClass(!!paidError, 'font-bold text-[#004AC6]')}
+                        placeholder="₹ 0"
                       />
+                      <div className="min-h-[1.25rem]">
+                        <FieldError id="inv-paid-error">{paidError}</FieldError>
+                      </div>
                     </div>
                     <div>
-                      <label className="block text-[10px] text-[#434655] font-bold mb-1">Payment Type</label>
-                      <SelectDropdown
+                      <label htmlFor="invoice-payment-type" className="block text-[10px] text-[#434655] font-bold mb-1">Payment Type</label>
+                      <SelectDropdown id="invoice-payment-type"
                         value={paymentType}
                         onChange={(e) => setPaymentType(e.target.value)}
                         options={PAYMENT_TYPES}
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-[#434655] font-bold mb-1">Pay Date</label>
-                      <input
-                        type="date"
+                      <label htmlFor="invoice-pay-date" className="block text-[10px] text-[#434655] font-bold mb-1">Pay Date</label>
+                      <DateInput id="invoice-pay-date"
                         value={paymentDate}
                         onChange={(e) => setPaymentDate(e.target.value)}
                         className="w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm"
@@ -1978,142 +1908,73 @@ const Invoice = () => {
 
               {/* Payment History — EDIT flow: multi-payment system */}
               {!isNewInvoice && currentInvoiceId && (
-                <section className="bg-white rounded-xl border border-[#C3C6D7]/10 shadow-sm overflow-hidden print:hidden">
-                  {/* Header */}
-                  <div className="px-6 py-4 bg-[#F2F4F6]/50 border-b border-[#C3C6D7]/10
-                                  flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#191C1E]">Payment History</h3>
-                      <p className="text-xs text-[#64748B] mt-0.5">
-                        Paid: <strong className="text-[#0F172A]">₹{totalPaid.toFixed(2)}</strong>
-                        {' · '}
-                        Balance: <strong className={balanceDue > 0 ? 'text-[#BA1A1A]' : 'text-emerald-600'}>
-                          ₹{balanceDue.toFixed(2)}
-                        </strong>
-                      </p>
-                    </div>
-                    {invoiceStatus !== 'paid' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingPayment(null);
-                          setPayForm({
-                            payment_amount: balanceDue > 0 ? balanceDue.toFixed(2) : '',
-                            payment_type: 'Cash',
-                            payment_date: getLocalDateString(),
-                            remark: ''
-                          });
-                          setShowPaymentForm(true);
-                        }}
-                        className="px-4 py-2 text-white text-xs font-bold rounded-lg
-                                   shadow-lg shadow-[#004AC6]/20 active:scale-95 transition-all cursor-pointer"
-                        style={{ background: 'linear-gradient(135deg, #004AC6 0%, #2563EB 100%)' }}
-                      >
-                        + Add Payment
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Payment list */}
-                  {payments.length === 0 ? (
-                    <div className="px-6 py-8 text-center">
-                      <p className="text-sm text-[#64748B]">No payments recorded yet</p>
-                    </div>
-                  ) : (
-                    <table className="w-full">
-                      <thead>
-                        <tr className="bg-[#F2F4F6]">
-                          <th className="py-3 px-6 text-left text-[10px] font-extrabold text-[#434655] uppercase tracking-wider">Date</th>
-                          <th className="py-3 px-6 text-left text-[10px] font-extrabold text-[#434655] uppercase tracking-wider">Type</th>
-                          <th className="py-3 px-6 text-right text-[10px] font-extrabold text-[#434655] uppercase tracking-wider">Amount</th>
-                          <th className="py-3 px-6 text-left text-[10px] font-extrabold text-[#434655] uppercase tracking-wider">Remark</th>
-                          <th className="py-3 px-6" />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ECEEF0]">
-                        {payments.map(pay => (
-                          <tr key={pay.id} className="hover:bg-[#F2F4F6]/50 transition-colors">
-                            <td className="py-3 px-6 text-sm text-[#64748B]">{pay.payment_date}</td>
-                            <td className="py-3 px-6">
-                              <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5
-                                               rounded text-[10px] font-bold">
-                                {pay.payment_type}
-                              </span>
-                            </td>
-                            <td className="py-3 px-6 text-right text-sm font-semibold text-[#2563EB]">
-                              ₹{(parseFloat(pay.payment_amount) || 0).toFixed(2)}
-                            </td>
-                            <td className="py-3 px-6 text-sm text-[#64748B]">{pay.remark}</td>
-                            <td className="py-3 px-6">
-                              <div className="flex items-center justify-end gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingPayment(pay);
-                                    setPayForm({
-                                      payment_amount: pay.payment_amount.toString(),
-                                      payment_type: pay.payment_type,
-                                      payment_date: pay.payment_date,
-                                      remark: pay.remark || ''
-                                    });
-                                    setShowPaymentForm(true);
-                                  }}
-                                  className="p-2 rounded-full text-[#434655] hover:text-[#004AC6]
-                                             hover:bg-white hover:shadow-sm transition-all cursor-pointer"
-                                >
-                                  <SquarePen size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeletePayment(pay.id)}
-                                  className="p-2 rounded-full text-[#434655] hover:text-[#DC2626]
-                                             hover:bg-white hover:shadow-sm transition-all cursor-pointer"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-
+                <PaymentHistoryCard
+                  payments={payments}
+                  grandTotal={grandTotal}
+                  totalPaid={totalPaid}
+                  balanceDue={balanceDue}
+                  status={invoiceStatus}
+                  canAdd={invoiceStatus !== 'paid'}
+                  onAdd={() => {
+                    setEditingPayment(null);
+                    setPayForm({
+                      payment_amount: balanceDue > 0 ? String(Math.round(balanceDue)) : '',
+                      payment_type: 'Cash',
+                      payment_date: getLocalDateString(),
+                      remark: ''
+                    });
+                    setShowPaymentForm(true);
+                  }}
+                  onEdit={(pay) => {
+                    setEditingPayment(pay);
+                    setPayForm({
+                      payment_amount: pay.payment_amount.toString(),
+                      payment_type: pay.payment_type,
+                      payment_date: pay.payment_date,
+                      remark: pay.remark || ''
+                    });
+                    setShowPaymentForm(true);
+                  }}
+                  onDelete={handleDeletePayment}
+                >
                   {/* Add/Edit payment inline form */}
                   {showPaymentForm && (
                     <div className="px-6 py-4 bg-[#F8FAFC] border-t border-[#E2E8F0]">
-                      <p className="text-xs font-bold text-[#434655] uppercase tracking-wider mb-3">
+                      <p className="text-xs font-semibold text-[#434655] uppercase tracking-wider mb-3">
                         {editingPayment ? 'Edit Payment' : 'New Payment'}
                       </p>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div>
-                          <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1 block">
+                          <label htmlFor="inv-pay-amount" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1 block">
                             Amount
                           </label>
-                          <input
-                            type="number"
+                          <WholeNumberInput
+                            id="inv-pay-amount"
                             value={payForm.payment_amount}
-                            onChange={e => setPayForm(p => ({ ...p, payment_amount: e.target.value }))}
-                            className="w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm
-                                       focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all"
+                            onChange={e => { const v = e.target.value; setPayForm(p => ({ ...p, payment_amount: v })); setPayAmountError(''); }}
+                            aria-invalid={payAmountError ? true : undefined}
+                            aria-describedby={payAmountError ? 'inv-pay-amount-error' : undefined}
+                            className={inputClass(!!payAmountError)}
                           />
+                          <div className="min-h-[1.25rem]">
+                            <FieldError id="inv-pay-amount-error">{payAmountError}</FieldError>
+                          </div>
                         </div>
                         <div>
-                          <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1 block">
+                          <label htmlFor="invoice-type" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1 block">
                             Type
                           </label>
-                          <SelectDropdown
+                          <SelectDropdown id="invoice-type"
                             value={payForm.payment_type}
                             onChange={e => setPayForm(p => ({ ...p, payment_type: e.target.value }))}
                             options={['Cash', 'UPI', 'Transfer', 'RTGS']}
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1 block">
+                          <label htmlFor="invoice-date" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1 block">
                             Date
                           </label>
-                          <input
-                            type="date"
+                          <DateInput id="invoice-date"
                             value={payForm.payment_date}
                             onChange={e => setPayForm(p => ({ ...p, payment_date: e.target.value }))}
                             className="w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm
@@ -2121,10 +1982,10 @@ const Invoice = () => {
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1 block">
+                          <label htmlFor="invoice-remark" className="text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1 block">
                             Remark
                           </label>
-                          <input
+                          <input id="invoice-remark"
                             type="text"
                             value={payForm.remark}
                             onChange={e => setPayForm(p => ({ ...p, remark: e.target.value }))}
@@ -2155,13 +2016,13 @@ const Invoice = () => {
                       </div>
                     </div>
                   )}
-                </section>
+                </PaymentHistoryCard>
               )}
 
               {/* Remarks / Notes */}
               <div>
                 <div className="flex items-center justify-between mb-2 ml-1">
-                  <label className="block text-xs font-bold text-[#434655] uppercase">Remarks / Notes</label>
+                  <label htmlFor="inv-remarks" className="block text-xs font-semibold text-[#434655] uppercase">Remarks / Notes</label>
                   <label className="flex items-center gap-2 cursor-pointer print:hidden">
                     <input
                       type="checkbox"
@@ -2172,7 +2033,7 @@ const Invoice = () => {
                     <span className="text-xs font-medium text-[#434655]">Private Note — hidden in PDF</span>
                   </label>
                 </div>
-                <textarea
+                <textarea id="inv-remarks"
                   value={remark}
                   onChange={(e) => setRemark(e.target.value)}
                   className="w-full p-4 bg-white border-none rounded-xl text-sm shadow-sm focus:ring-2 focus:ring-[#004AC6]/10"
@@ -2184,122 +2045,30 @@ const Invoice = () => {
 
             {/* Right Column (col-span-5) — Calculation Summary */}
             <div className="col-span-12 md:col-span-5">
-              <div className="bg-white p-8 rounded-2xl shadow-[0_20px_50px_rgba(25,28,30,0.04)] border border-[#C3C6D7]/10">
-                <h3 className="text-xs font-extrabold text-[#434655] uppercase tracking-widest mb-6 pb-4 border-b border-[#ECEEF0]">Calculation Summary</h3>
+              <CalculationSummary>
+                <SummaryRow label="Subtotal" strong>₹{formatExact(total)}</SummaryRow>
+                <SummaryRow label="Packing Charges"><ChargeInput label="Packing charges" value={packing} onChange={setPacking} /></SummaryRow>
+                <SummaryRow label="Freight / Delivery"><ChargeInput label="Freight or delivery charges" value={freight} onChange={setFreight} /></SummaryRow>
+                <SummaryRow label="Riksha Charges"><ChargeInput label="Riksha charges" value={riksha} onChange={setRiksha} /></SummaryRow>
+                <SummaryRow label="Round Off" tone="muted">{roundOff > 0 ? '+' : roundOff < 0 ? '−' : ''}₹{formatExact(Math.abs(roundOff))}</SummaryRow>
+                <GrandTotalRow>₹{formatWhole(grandTotal)}</GrandTotalRow>
 
-                <div className="space-y-4 text-sm">
-                  <div className="flex justify-between items-center text-[#434655]">
-                    <span>Subtotal</span>
-                    <span className="font-semibold text-[#191C1E]">₹ {formatNumber(total)}</span>
-                  </div>
+                {/* New invoice: the single payment typed in "Payment Details" */}
+                {isNewInvoice && parseFloat(paymentAmount || 0) > 0 && (
+                  <>
+                    <SummaryRow label={`Payment (${paymentType})`} tone="received">− ₹{formatWhole(parseFloat(paymentAmount || 0))}</SummaryRow>
+                    <BalanceCallout due={grandTotal - parseFloat(paymentAmount || 0)} amount={formatWhole(grandTotal - parseFloat(paymentAmount || 0))} />
+                  </>
+                )}
 
-                  <div className="flex justify-between items-center text-[#434655]">
-                    <span>Packing Charges</span>
-                    <div className="w-24">
-                      <input
-                        type="number"
-                        value={packing}
-                        onChange={(e) => setPacking(e.target.value)}
-                        className="w-full text-right p-1 bg-[#F2F4F6] border-none rounded text-xs font-medium"
-                        placeholder="0.00"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center text-[#434655]">
-                    <span>Freight / Delivery</span>
-                    <div className="w-24">
-                      <input
-                        type="number"
-                        value={freight}
-                        onChange={(e) => setFreight(e.target.value)}
-                        className="w-full text-right p-1 bg-[#F2F4F6] border-none rounded text-xs font-medium"
-                        placeholder="0.00"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center text-[#434655]">
-                    <span>Riksha Charges</span>
-                    <div className="w-24">
-                      <input
-                        type="number"
-                        value={riksha}
-                        onChange={(e) => setRiksha(e.target.value)}
-                        className="w-full text-right p-1 bg-[#F2F4F6] border-none rounded text-xs font-medium"
-                        placeholder="0.00"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center text-[#434655]">
-                    <span>Round Off</span>
-                    <span className="text-[#BA1A1A] font-medium">₹ {roundOff.toFixed(2)}</span>
-                  </div>
-
-                  {/* Grand Total */}
-                  <div className="pt-6 mt-2 border-t border-[#ECEEF0]">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm font-extrabold text-[#191C1E] uppercase">Grand Total</span>
-                      <span className="text-2xl font-black text-[#004AC6]">₹ {formatIndian(grandTotal)}</span>
-                    </div>
-                  </div>
-
-                  {/* Payment entries below Grand Total */}
-                  {/* CREATE flow: single payment entry */}
-                  {isNewInvoice && parseFloat(paymentAmount || 0) > 0 && (
-                    <>
-                      <div className="flex justify-between items-center pt-3 border-t border-dashed border-[#ECEEF0]">
-                        <span className="text-sm text-[#434655]">
-                          Payment ({paymentType})
-                        </span>
-                        <span className="text-sm font-semibold text-emerald-600">
-                          − ₹ {formatIndian(parseFloat(paymentAmount || 0))}
-                        </span>
-                      </div>
-                      {grandTotal - parseFloat(paymentAmount || 0) > 0 && (
-                        <div className="flex justify-between items-center pt-2">
-                          <span className="text-sm font-extrabold text-[#191C1E] uppercase">Pending</span>
-                          <span className="text-lg font-black text-[#BA1A1A]">
-                            ₹ {formatIndian(grandTotal - parseFloat(paymentAmount || 0))}
-                          </span>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {/* EDIT flow: multi-payment entries */}
-                  {!isNewInvoice && payments.length > 0 && (
-                    <>
-                      {payments.map((pay, idx) => (
-                        <div key={pay.id || idx} className="flex justify-between items-center pt-3 border-t border-dashed border-[#ECEEF0]">
-                          <span className="text-sm text-[#434655]">
-                            {pay.remark || pay.payment_type || 'Payment'}
-                            <span className="text-[10px] text-[#94A3B8] ml-1.5">({pay.payment_date})</span>
-                          </span>
-                          <span className="text-sm font-semibold text-emerald-600">
-                            − ₹ {formatIndian(pay.payment_amount)}
-                          </span>
-                        </div>
-                      ))}
-                      {balanceDue > 0 && (
-                        <div className="flex justify-between items-center pt-3 border-t border-[#ECEEF0]">
-                          <span className="text-sm font-extrabold text-[#191C1E] uppercase">Pending</span>
-                          <span className="text-lg font-black text-[#BA1A1A]">
-                            ₹ {formatIndian(balanceDue)}
-                          </span>
-                        </div>
-                      )}
-                      {balanceDue <= 0 && (
-                        <div className="flex justify-between items-center pt-3 border-t border-[#ECEEF0]">
-                          <span className="text-sm font-extrabold text-emerald-700 uppercase">Fully Paid</span>
-                          <span className="text-sm font-bold text-emerald-700">✓</span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
+                {/* Saved invoice: total of the payments (each one is listed in Payment History) */}
+                {!isNewInvoice && payments.length > 0 && (
+                  <>
+                    <SummaryRow label="Paid" hint={`${payments.length} ${payments.length === 1 ? 'payment' : 'payments'} — see Payment History`} tone="received">− ₹{formatWhole(totalPaid)}</SummaryRow>
+                    <BalanceCallout due={balanceDue} amount={formatWhole(balanceDue)} />
+                  </>
+                )}
+              </CalculationSummary>
             </div>
           </div>
         </div>
@@ -2311,15 +2080,15 @@ const Invoice = () => {
               {payments.map((pay, idx) => (
                 <div key={pay.id || idx} className="flex justify-between mb-1">
                   <span className="text-sm text-gray-600">
-                    {pay.payment_date}:
+                    {formatDMY(pay.payment_date)}:
                   </span>
-                  <span className="text-sm font-medium">− ₹{formatNumber(pay.payment_amount)}</span>
+                  <span className="text-sm font-medium">− ₹{formatWhole(pay.payment_amount)}</span>
                 </div>
               ))}
               {balanceDue > 0 && (
                 <div className="flex justify-between font-semibold text-green-700 mt-2 pt-2 border-t border-gray-200">
                   <span>Balance Due:</span>
-                  <span>₹{formatIndian(balanceDue)}</span>
+                  <span>₹{formatWhole(balanceDue)}</span>
                 </div>
               )}
             </div>
@@ -2332,23 +2101,7 @@ const Invoice = () => {
             <div className="col-span-7"></div>
             <div className="col-span-12 md:col-span-5 space-y-4">
               {/* Output Preferences */}
-              <label className="block text-xs font-bold text-[#434655] uppercase mb-2 ml-1">Output Preferences</label>
-              <div className="bg-white p-6 rounded-xl border border-[#C3C6D7]/10 flex items-start gap-4 shadow-sm">
-                <div className="bg-[#004AC6] text-white p-2 rounded-lg shrink-0">
-                  <Languages size={16} />
-                </div>
-                <div className="flex-1">
-                  <label className="flex items-center gap-3 cursor-pointer group mb-1">
-                    <input
-                      type="checkbox"
-                      checked={printMarathi}
-                      onChange={(e) => setPrintMarathi(e.target.checked)}
-                      className="w-5 h-5 rounded border-[#C3C6D7] text-[#004AC6] focus:ring-[#004AC6]/20 cursor-pointer"
-                    />
-                    <span className="text-sm font-medium text-[#434655] group-hover:text-[#191C1E] transition-colors">Print Product Names in Marathi</span>
-                  </label>
-                </div>
-              </div>
+              <OutputPreferences printMarathi={printMarathi} onPrintMarathi={setPrintMarathi} />
             </div>
           </div>
 
@@ -2359,7 +2112,7 @@ const Invoice = () => {
               {(currentInvoiceId && !isNewInvoice) && (
                 <button
                   onClick={() => setShowDeleteModal(true)}
-                  className="cursor-pointer px-6 py-3 bg-[#DC2626] text-white font-bold text-xs uppercase rounded-xl shadow-lg shadow-[#DC2626]/20 hover:bg-red-700 active:scale-95 transition-all flex items-center gap-2"
+                  className="cursor-pointer px-6 py-3 bg-[#DC2626] text-white font-semibold text-xs uppercase rounded-xl shadow-lg shadow-[#DC2626]/20 hover:bg-red-700 active:scale-95 transition-all flex items-center gap-2"
                 >
                   <Trash2 size={18} />
                   Delete Estimate
@@ -2371,7 +2124,7 @@ const Invoice = () => {
               {isDirty ? (
                 <button
                   onClick={handleSave}
-                  className="cursor-pointer px-12 py-3 bg-gradient-to-br from-[#004AC6] to-[#2563EB] text-white font-bold text-xs uppercase rounded-xl shadow-lg shadow-[#004AC6]/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
+                  className="cursor-pointer px-12 py-3 bg-gradient-to-br from-[#004AC6] to-[#2563EB] text-white font-semibold text-xs uppercase rounded-xl shadow-lg shadow-[#004AC6]/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
                 >
                   <Save size={18} />
                   Save & Confirm
@@ -2380,7 +2133,7 @@ const Invoice = () => {
                 <button
                   onClick={handlePrint}
                   disabled={isTranslating}
-                  className={`cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-bold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2 ${isTranslating ? 'opacity-50' : ''}`}
+                  className={`cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-semibold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2 ${isTranslating ? 'opacity-50' : ''}`}
                 >
                   <Printer size={18} />
                   {isTranslating ? 'Translating...' : 'Print Estimate'}
@@ -2393,22 +2146,17 @@ const Invoice = () => {
 
       {/* ─── Delete Invoice Confirmation Modal — Stitch Glass Overlay ─── */}
       {showDeleteModal && (
-        <div
+        <div role="presentation"
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 print:hidden outline-none"
           style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-invoice-heading"
-          tabIndex={-1}
-          ref={deleteModalRef}
           onKeyDown={(e) => { if (e.key === 'Escape' && !isDeletePending) { setShowDeleteModal(false); } }}
           onClick={(e) => { if (e.target === e.currentTarget && !isDeletePending) { setShowDeleteModal(false); } }}
         >
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-invoice-heading" tabIndex={-1} ref={deleteModalRef} className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/20 p-8 outline-none">
             <div className="w-12 h-12 rounded-full bg-red-100/50 flex items-center justify-center text-red-600 mb-6 mx-auto">
               <AlertTriangle size={28} />
             </div>
-            <h2 id="delete-invoice-heading" className="text-2xl font-extrabold text-[#0F172A] tracking-tight mb-3 text-center">
+            <h2 id="delete-invoice-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3 text-center">
               Delete Estimate?
             </h2>
             <p className="text-[#434655] leading-relaxed mb-6 text-center">

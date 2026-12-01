@@ -71,7 +71,7 @@ const AddBuyerAccount = () => {
   // after a successful save, because React state updates are asynchronous but
   // ref writes are synchronous.
   const isDirty = useMemo(() => {
-    if (!isEdit) return name.trim() !== '';
+    if (!isEdit) return name.trim() !== '' || address.trim() !== '' || mobile.trim() !== '';   // any populated field counts
     if (!originalValues) return false;
     return name !== originalValues.name || address !== originalValues.address || mobile !== originalValues.mobile;
   }, [name, address, mobile, originalValues, isEdit]);
@@ -118,9 +118,16 @@ const AddBuyerAccount = () => {
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await window.api.invoke('customers:delete', customerId);
+      const res = await window.api.invoke('customers:delete', customerId);
+      if (!res || res.error || res.success === false) {
+        // a customer with invoices, orders or ledger entries cannot be deleted (foreign keys) — say so instead of "deleted successfully"
+        toast.error(/FOREIGN KEY/i.test(res?.error || '') ? 'This customer has invoices, orders or ledger entries and cannot be deleted.' : (res?.error || 'Could not delete the customer.'));
+        setShowDeleteModal(false);
+        return;
+      }
       toast.success('Customer deleted successfully');
       setShowDeleteModal(false);
+      savedRef.current = true;   // the unsaved-changes guard must not block the navigation that follows a confirmed delete
       navigate('/accounts/customers');
     } catch (err) {
       toast.error(err.message);
@@ -154,11 +161,11 @@ const AddBuyerAccount = () => {
             <form onSubmit={handleSubmit} className="space-y-6" autoComplete="off">
               {/* Customer ID (Read-only) */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addbuyerac-customer-id" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Customer ID
                 </label>
                 <div className="relative">
-                  <input
+                  <input id="addbuyerac-customer-id"
                     type="text"
                     value={customerId}
                     readOnly
@@ -171,10 +178,10 @@ const AddBuyerAccount = () => {
 
               {/* Name (Required) */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addbuyerac-name" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Name <span className="text-[#BA1A1A]">*</span>
                 </label>
-                <input
+                <input id="addbuyerac-name"
                   type="text"
                   value={name}
                   onChange={(e) => { setName(e.target.value); if (errors.name) setErrors(prev => ({ ...prev, name: '' })); }}
@@ -187,10 +194,10 @@ const AddBuyerAccount = () => {
 
               {/* Address (Textarea) */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addbuyerac-address" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Address
                 </label>
-                <textarea
+                <textarea id="addbuyerac-address"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full bg-[#F2F4F6] border-none rounded-lg px-3 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all outline-none resize-none"
@@ -202,10 +209,10 @@ const AddBuyerAccount = () => {
 
               {/* Mobile No. */}
               <div className="space-y-2">
-                <label className="block text-[10px] font-bold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
+                <label htmlFor="addbuyerac-mobile-no" className="block text-[10px] font-semibold uppercase text-[#434655] tracking-wider mb-1.5 ml-1">
                   Mobile No.
                 </label>
-                <input
+                <input id="addbuyerac-mobile-no"
                   type="text"
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}

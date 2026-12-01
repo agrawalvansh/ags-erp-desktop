@@ -1,9 +1,53 @@
-# AGS ERP Desktop — Production Testing Plan
+# AGS ERP Desktop — Testing (automated tests, tools and the manual plan)
 
 > **Reference:** [features.md](./features.md)  
 > **How to use:** Work through each section in order. For each test case, mark ✅ PASS / ❌ FAIL. If FAIL, note the case number and attach a screenshot.
 
 ---
+
+## Part A — Automated tests and tools (run all of them before every release)
+
+Everything below runs from the project folder. The **unit tests** run in plain Node; the **integration tests** run **inside Electron** (`better-sqlite3` is built for Electron's ABI) against the real `db.js` + `ipcHandlers.js` on a temporary data folder — your real `%APPDATA%\ags-erp` is never touched. Tests marked *window* open a window for a few seconds.
+
+| Command | What it proves |
+|---|---|
+| `npm test` | all unit tests (`tests/unit`, ~10 s): money rules, status rule, rates, dates, PDF layouts, accessibility and "never again" source guards |
+| `npm run test:integration` | invoice totals end to end (backend authoritative, screen = PDF = DB = ledger) |
+| `npm run test:integration:whole-rupee` | migrations v2–v4: rounding, ledger scope by customer, rates / old documents frozen, rollback (+ real copy with `FIXTURE_DB`) |
+| `npm run test:integration:decimal-rates` | rates with up to 2 decimals stored exactly; a third decimal / negative refused (products, invoices, quick sales, orders) |
+| `npm run test:integration:quick-sales` / `:orders` / `:price-list` | quick-sale total rule, order quantity / rate / advance rules, "jump to the edited product" |
+| `npm run test:integration:ledger-identity` | ledger entries found by row id (customer + supplier), same-number clashes, DB guard triggers, triggers refresh themselves |
+| `npm run test:integration:prod-alignment` | migration v5 (statuses never lowered, notifications, counters, legacy tables) |
+| `npm run test:integration:settle` / `:settle-migration` | the one-off settle script and migration v6 (status only; id **and** name must match) |
+| `npm run test:integration:release-fixes` | the bugs found by the final 2.7.0 review: payments follow an invoice, linked payments cannot be edited as manual ones, bulk-delete cascade, reserved numbers, reminders kept, product cost kept, overdue notice follows its invoice, lists beyond 25 rows |
+| `npm run test:integration:sidebar`, `:ledger-layout`, `:date-input`, `:dialog-focus`, `:paper-dialog` | *window* — hover sidebar, ledger layout and z-order, date box, dialog focus, paper-size dialog |
+| `npx vite build` · `npm run lint:a11y` · `npm run lint` | the renderer builds · accessibility lint is clean · general lint is clean |
+
+**Real-data rehearsal.** Any integration test that supports it also runs on a *copy* of a real database: `$env:FIXTURE_DB="C:\path\copy-of-erp.db"; npm run test:integration:settle-migration`. To judge a whole upgrade use the read-only report: `$env:DB_PATH="…\after.db"; $env:COMPARE_DB="…\before.db"; npm run report:prod-readiness` → **0 FAIL** (see the *Data migrations* chapter of [migrations.md](./migrations.md)).
+
+**Unit-test files:** `invoiceTotals` (totals, validation, rounding, rates), `invoiceStatus` (the ONE status rule), `decimalRates` (rate typing / display / screen guards), `wholeRupeeGate` (amounts stay whole-rupee), `formatMoney`, `quantity`, `dateFormat`, `classConflicts`, `a11yGuard`, `ledgerIdentityGuard` (no SQL finds a ledger row by number alone; triggers defined only in `shared/ledgerGuards.js`), `settleApproved` (fingerprints, no names in the source), `pdfActions` / `pdfActionsGuard` / `paperLayouts` / `ledgerPdfLayout` / `priceListPdf` (printing and PDF layout), `summaryUiConsistency`, `ipcParity` (allow-list ↔ handlers ↔ calls from the screens), `releaseFrontendGuards` (source guards for the screen fixes of the 2.7.0 review), `settleApproved`, `paperLayouts` / `ledgerPdfLayout` / `priceListPdf` / `pdfActions` (PDF output, incl. totals never running off the page).
+
+## Part B — Manual spot checks that are new in 2.7.0
+
+| # | Check | Expected |
+|---|---|---|
+| N1 | Price List → edit a product, type a selling price `4.55`, try a third decimal, `-`, `e` | `4.55` accepted, the others cannot be typed; list shows ₹4.55; whole prices stay plain |
+| N2 | Invoice with a line `100 × 4.5` | line amount 450, total ₹450, PDF rate `4.50`; payments and charges accept whole rupees only |
+| N3 | Hover the left rail, move away; pin it | opens to full width over the page without moving the content; pin is remembered after a restart |
+| N4 | Any date box | shows `DD/MM/YYYY`, calendar opens, typing a date works |
+| N5 | Print on Invoice, Quick Sale, Orders, Ledger, Price List | dialog offers A5 / A4, printer list opens instantly, Save-as-PDF shows the "PDF saved" message with a folder button |
+| N6 | Customer ledger: edit / delete a manual entry that shares its number with another customer | exactly that entry changes; the other customer is untouched |
+| N8 | New Invoice (or Quick Sale / Order): add an item, hold **Ctrl+S** for 2 seconds, then double-click Save | exactly **one** document is created |
+| N9 | Customer ledger with no filter set | there is **no** "Delete Filtered" button; set a From date or search and it appears |
+| N10 | Customers / Suppliers list with more than 25 rows | the pager is visible and rows 26+ are reachable without searching |
+| N11 | Open a saved invoice, edit its remark, then add a line with a **new product name** and Add Item | the remark you typed and the lines already there are still on screen after the line is added (the page does not reload the invoice) |
+| N7 | Upgrade a copy of a real database | follow *Verifying an upgrade yourself* in [migrations.md](./migrations.md); 0 FAIL |
+
+---
+
+## Manual test plan (Sections 1–13 below)
+
+> The numbered sections below are the original manual checklist; where a screen changed in 2.7.0 (decimal rates, DD/MM/YYYY dates, whole-rupee amounts, A5/A4 print dialog, hover sidebar) Part B above is the reference.
 
 ## Legend
 

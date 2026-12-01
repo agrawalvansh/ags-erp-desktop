@@ -6,6 +6,11 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 const { app } = require('electron');
+const { recomputeAllInvoices } = require('./shared/invoiceTotals');
+const { roundAllMoneyToWhole } = require('./shared/wholeRupeeMigration');
+const { installLedgerGuards } = require('./shared/ledgerGuards');
+const { alignProdData } = require('./shared/prodAlignment');
+const { settleApprovedAccounts } = require('./shared/settleApproved');
 
 const userDataPath = app.getPath('userData');
 const dbPath = path.join(userDataPath, 'erp.db');
@@ -36,7 +41,69 @@ const MIGRATIONS = [
       safeAddColumn(db, 'supplier_order_items', 'cost_price', 'REAL DEFAULT NULL');
     }
   },
+  {
+    version: 2,
+    description: 'A-01: recompute invoices.grand_total / maal_amount (whole-rupee rounding)',
+    up: (db) => recomputeInvoiceTotalsMigration(db, 'v2'),
+  },
+  {
+    // v2 already ran on some databases with the first (2-decimal line) version of the rule.
+    // v3 re-applies the final rule: lines to 3 decimals, ONE rounding at the end. Idempotent.
+    version: 3,
+    description: 'A-01: re-apply invoice total policy (3-decimal lines, round once at the end)',
+    up: (db) => recomputeInvoiceTotalsMigration(db, 'v3'),
+  },
+  {
+    // CHG-003: round the customer-side AMOUNTS (invoice totals, ledger Maal, payments, quick-sale totals) to whole
+    // rupees and re-sync ledger/status/notifications. CHG-028 (before the first PROD run): rates, line items and
+    // the charges of existing documents are NOT rounded any more (see shared/wholeRupeeMigration.js).
+    version: 4,
+    description: 'CHG-003: round customer-side money amounts to whole rupees',
+    up: (db) => {
+      backupBeforeMigration(db, 'v4');
+      const r = roundAllMoneyToWhole(db);
+      console.log(`[DB] v4: ${r.total} amount(s) rounded`, JSON.stringify(r.perColumn), `| invoices re-synced: ${r.invoicesTouched.length}, status changes: ${r.statusChanges.length}`);
+    }
+  },
+  {
+    // CHG-029: bring data written by older app versions in line — invoice statuses (raised to what the linked payments
+    // say, never lowered), notification amounts, document counters, the empty legacy tables (shared/prodAlignment.js).
+    version: 5,
+    description: 'CHG-029: align PROD data (invoice statuses, notification amounts, document counters, legacy tables)',
+    up: (db) => {
+      backupBeforeMigration(db, 'v5');
+      const r = alignProdData(db);
+      console.log(`[DB] v5: ${r.statusChanges.length} invoice status(es) raised, ${r.notificationsFixed} notification amount(s) fixed, counters raised: ${JSON.stringify(r.sequencesRaised)}, tables dropped: ${r.tablesDropped.join(', ') || 'none'}${r.tablesKept.length ? `, KEPT (not empty): ${r.tablesKept.join(', ')}` : ''}`);
+    }
+  },
+  {
+    // CHG-034: the owner's 19 approved settled accounts (balance 0 / in credit): their still-unpaid invoices are marked
+    // PAID — status only, nothing else (shared/settleApproved.js; accounts are matched by a one-way fingerprint of
+    // id + name, so any other database is left untouched). Replaces the manual run of scripts/settle-invoices.cjs.
+    version: 6,
+    description: 'CHG-034: mark the unpaid invoices of the approved, settled accounts as paid (status only)',
+    up: (db) => {
+      backupBeforeMigration(db, 'v6');
+      const r = settleApprovedAccounts(db);
+      console.log(`[DB] v6: ${r.approvedFound} approved account(s) found, ${r.invoicesSet} invoice(s) set to paid, notifications cleared: ${r.notificationsCleared}${r.skipped.length ? `, SKIPPED: ${JSON.stringify(r.skipped)}` : ''}`);
+    }
+  },
 ];
+
+// Permanent safety copy next to erp.db (unlike .pre-migration, it is NOT deleted afterwards).
+// Skipped on an empty database.
+function backupBeforeMigration(db, tag) {
+  if (!db.prepare('SELECT 1 FROM invoices LIMIT 1').get() && !db.prepare('SELECT 1 FROM customer_jama_account LIMIT 1').get()) return;
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  fs.copyFileSync(db.name, `${db.name}.backup-${tag}-${stamp}`);
+}
+
+// Shared body of migrations v2/v3: backup, then recompute (see shared/invoiceTotals.js)
+function recomputeInvoiceTotalsMigration(db, tag) {
+  backupBeforeMigration(db, tag);
+  const changes = recomputeAllInvoices(db);
+  console.log(`[DB] ${tag}: ${changes.length} invoice total(s) recomputed`, changes.map(c => `${c.invoice_id}: ${c.from} -> ${c.to}`).join(', '));
+}
 
 // ─── Expected Schema ────────────────────────────────────────────────────────
 // Source of truth for post-creation validation.
@@ -373,6 +440,12 @@ try {
   db.prepare('CREATE INDEX IF NOT EXISTS idx_sup_order_supplier ON supplier_orders(supplier_id)').run();
   db.prepare('CREATE INDEX IF NOT EXISTS idx_qs_items ON quick_sale_items(qs_id)').run();
   db.prepare('CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(is_read)').run();
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // DATABASE GUARDS (CHG-026) — definitions live in shared/ledgerGuards.js; they are DROPped and
+  // re-CREATEd on every start, so an edited definition always reaches an existing database.
+  // ═════════════════════════════════════════════════════════════════════════
+  installLedgerGuards(db);
 
   // ═════════════════════════════════════════════════════════════════════════
   // SCHEMA VERSION + MIGRATION RUNNER

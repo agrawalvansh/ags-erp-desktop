@@ -1,5 +1,7 @@
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+/* The Inter font is bundled with the app (imported in main.jsx from @fontsource-variable/inter), not downloaded from
+   Google: this is an offline-first desktop app, and a blocked or missing download used to fall back to Segoe UI, whose
+   800/900 weights are a different, much heavier typeface ("Segoe UI Black"). */
 
 /* === Design System Tokens === */
 :root {
@@ -40,7 +42,7 @@
 
   /* === Layout === */
   --sidebar-width: 240px;
-  --font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-family: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 body {
@@ -120,6 +122,17 @@ input, textarea {
 }
 
 /* ─── Nav dropdown expand/collapse (CSS grid trick for height:auto) ─── */
+/* Page area next to the sidebar: --sidebar-w is 72px (icon rail) or 240px (pinned), set by NavBar */
+.app-content { margin-left: 0; }
+@media (min-width: 768px) {
+  .app-content {
+    margin-left: var(--sidebar-w, 72px);
+    width: calc(100vw - var(--sidebar-w, 72px));
+    transition: margin-left 0.2s ease-out, width 0.2s ease-out;
+  }
+}
+@media print { .app-content { margin-left: 0 !important; width: auto !important; } }
+
 .nav-dropdown {
   display: grid;
   grid-template-rows: 0fr;
@@ -132,4 +145,14 @@ input, textarea {
 }
 .nav-dropdown > div {
   overflow: hidden;
+}
+
+/* Respect the "reduce motion" setting of Windows: no animations or transitions for people who turned it on */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

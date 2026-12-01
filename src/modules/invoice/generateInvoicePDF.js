@@ -1,6 +1,9 @@
 import jsPDF from 'jspdf';
+import { normalizePaper } from '../../utils/paper';
 import autoTable from 'jspdf-autotable';
 import { NotoSansDevanagariBase64 } from '../../assets/fonts/NotoSansDevanagari';
+import { formatAmount } from '../../../shared/invoiceTotals';
+import { formatDMY } from '../../utils/dateUtils';
 
 /**
  * Format a number with Indian comma notation: 12,34,567
@@ -12,13 +15,10 @@ const formatIndian = (num) => {
 };
 
 /**
- * Format a number: integer → no decimals, otherwise 2 decimals
+ * Format a number: integer → no decimals, otherwise 2–3 decimals
+ * (same helper as the screen, so printed figures show exactly what the screen shows)
  */
-const fmtNum = (value) => {
-  const num = parseFloat(value) || 0;
-  if (Number.isInteger(num)) return num.toString();
-  return num.toFixed(2);
-};
+const fmtNum = (value) => formatAmount(parseFloat(value) || 0);
 
 /**
  * Format quantity: integer → no decimals, otherwise 3 decimals
@@ -32,19 +32,7 @@ const fmtQty = (val) => {
 /**
  * Format date to DD/MM/YYYY
  */
-const fmtDate = (dateStr) => {
-  if (!dateStr) return '';
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const yyyy = d.getFullYear();
-    return `${dd}/${mm}/${yyyy}`;
-  } catch {
-    return dateStr;
-  }
-};
+const fmtDate = formatDMY;
 
 /**
  * Register Devanagari font with a jsPDF doc instance.
@@ -59,6 +47,15 @@ function registerDevanagariFont(doc) {
     return false;
   }
 }
+
+// ─── Paper layouts (millimetres; font sizes in points). A4 = the original values. A5 (148 mm wide) is the default
+// and has its own hard-coded values: smaller margins and fonts, narrower fixed columns (the Product column takes the rest).
+const LAYOUT = {
+  A4: { format: 'a4', margin: 14, title: 16, small: 8, body: 9, big: 11, pad: 2, headPad: 2.5, detailBlock: 62, totalsBlock: 72,
+        cols: { sno: 8, size: 20, qty: 16, unit: 14, rate: 22, amount: 26 } },
+  A5: { format: 'a5', margin: 8, title: 14, small: 7, body: 8, big: 10, pad: 1.5, headPad: 2, detailBlock: 52, totalsBlock: 62,
+        cols: { sno: 6, size: 15, qty: 13, unit: 10, rate: 17, amount: 20 } },
+};
 
 /**
  * Generate a professional B&W invoice PDF.
@@ -75,9 +72,11 @@ export function generateInvoicePDF(data) {
     isPrivateNote
   } = data;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const paper = normalizePaper(data.paper); // 'A5' unless the user ticked "Print on A4 paper"
+  const L = LAYOUT[paper];
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: L.format });
   const pageWidth = doc.internal.pageSize.getWidth(); // 210mm for A4
-  const margin = 14;
+  const margin = L.margin;
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
 
@@ -98,20 +97,13 @@ export function generateInvoicePDF(data) {
   const setDefaultFont = (style = 'normal') => {
     doc.setFont('helvetica', style);
   };
-  const setMarathiFont = () => {
-    if (hasDevanagari) {
-      doc.setFont('NotoSansDevanagari', 'normal');
-    } else {
-      doc.setFont('helvetica', 'normal');
-    }
-  };
 
   // ─── HEADER ───
   y = 12;
 
   // Title centered
   setDefaultFont('bold');
-  doc.setFontSize(16);
+  doc.setFontSize(L.title);
   doc.setTextColor(...black);
   doc.text('ESTIMATE', pageWidth / 2, y + 3, { align: 'center' });
 
@@ -120,7 +112,7 @@ export function generateInvoicePDF(data) {
   // ─── Side-by-side: Customer (left) | Invoice Details (extreme right) ───
   const leftColX = margin;
   // Right block: push to extreme right. Values right-align to right margin.
-  const rightBlockWidth = 62;
+  const rightBlockWidth = L.detailBlock;
   const rightColX = pageWidth - margin - rightBlockWidth;
   const rightValX = pageWidth - margin; // values right-aligned here
   let leftY = y;
@@ -128,19 +120,19 @@ export function generateInvoicePDF(data) {
 
   // LEFT: Bill To
   setDefaultFont('bold');
-  doc.setFontSize(8);
+  doc.setFontSize(L.small);
   doc.setTextColor(...medGray);
   doc.text('BILL TO', leftColX, leftY);
   leftY += 4;
 
   setDefaultFont('bold');
-  doc.setFontSize(11);
+  doc.setFontSize(L.big);
   doc.setTextColor(...black);
   doc.text(buyer || 'Walk-in Customer', leftColX, leftY);
   leftY += 4.5;
 
   setDefaultFont('normal');
-  doc.setFontSize(9);
+  doc.setFontSize(L.body);
   doc.setTextColor(...darkGray);
 
   if (address && address.trim()) {
@@ -159,14 +151,14 @@ export function generateInvoicePDF(data) {
 
   // RIGHT: Invoice Details (extreme right, values right-aligned)
   setDefaultFont('bold');
-  doc.setFontSize(8);
+  doc.setFontSize(L.small);
   doc.setTextColor(...medGray);
   doc.text('ESTIMATE DETAILS', rightValX, rightY, { align: 'right' });
   rightY += 5;
 
   const drawDetailRow = (label, value) => {
     setDefaultFont('normal');
-    doc.setFontSize(9);
+    doc.setFontSize(L.body);
     doc.setTextColor(...darkGray);
     doc.text(label, rightColX, rightY);
     setDefaultFont('bold');
@@ -224,9 +216,9 @@ export function generateInvoicePDF(data) {
     headStyles: {
       fillColor: white,
       textColor: black,
-      fontSize: 8,
+      fontSize: L.small,
       fontStyle: 'bold',
-      cellPadding: 2.5,
+      cellPadding: L.headPad,
       halign: 'center',
       valign: 'middle',
       lineColor: borderGray,
@@ -234,8 +226,8 @@ export function generateInvoicePDF(data) {
       font: 'helvetica',
     },
     styles: {
-      fontSize: 9,
-      cellPadding: 2,
+      fontSize: L.body,
+      cellPadding: L.pad,
       overflow: 'linebreak',
       valign: 'middle',
       textColor: black,
@@ -248,13 +240,13 @@ export function generateInvoicePDF(data) {
       fillColor: white,
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 8, font: 'helvetica' },
+      0: { halign: 'center', cellWidth: L.cols.sno, font: 'helvetica' },
       1: { halign: 'left', cellWidth: 'auto' },   // Product — uses Marathi font if needed
-      2: { halign: 'center', cellWidth: 20, font: 'helvetica' },
-      3: { halign: 'center', cellWidth: 16, font: 'helvetica' },
-      4: { halign: 'center', cellWidth: 14, font: 'helvetica' },
-      5: { halign: 'center', cellWidth: 22, font: 'helvetica' },
-      6: { halign: 'center', cellWidth: 26, font: 'helvetica' },
+      2: { halign: 'center', cellWidth: L.cols.size, font: 'helvetica' },
+      3: { halign: 'center', cellWidth: L.cols.qty, font: 'helvetica' },
+      4: { halign: 'center', cellWidth: L.cols.unit, font: 'helvetica' },
+      5: { halign: 'center', cellWidth: L.cols.rate, font: 'helvetica' },
+      6: { halign: 'center', cellWidth: L.cols.amount, font: 'helvetica' },
     },
     margin: { left: margin, right: margin },
     tableWidth: contentWidth,
@@ -278,24 +270,33 @@ export function generateInvoicePDF(data) {
   y = doc.lastAutoTable.finalY + 6;
 
   // ─── BOTTOM SECTION: Note/Remark (left) + Totals (right) side-by-side ───
-  const totalsBlockWidth = 72;
+  const totalsBlockWidth = L.totalsBlock;
   const totalsLabelX = pageWidth - margin - totalsBlockWidth;
   const totalsValueX = pageWidth - margin;
   let totalsY = y;
+  // The note and the totals must never run off the bottom of the page: a row that does not fit starts a new page.
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const bottomLimit = pageHeight - margin;
+  const ensureRoom = (yNow, need) => {
+    if (yNow + need <= bottomLimit) return yNow;
+    doc.addPage();
+    return margin + 4;
+  };
 
   // LEFT SIDE: Note/Remark (skip if private note is checked)
   if (remark && remark.trim() && !isPrivateNote) {
     setDefaultFont('bold');
-    doc.setFontSize(8);
+    doc.setFontSize(L.small);
     doc.setTextColor(...medGray);
     doc.text('NOTE:', margin, y);
     setDefaultFont('normal');
-    doc.setFontSize(9);
+    doc.setFontSize(L.body);
     doc.setTextColor(...black);
     const maxRemarkWidth = totalsLabelX - margin - 10;
     const remarkLines = doc.splitTextToSize(remark.trim(), maxRemarkWidth);
     let remarkY = y + 4;
     remarkLines.forEach((line) => {
+      remarkY = ensureRoom(remarkY, 3.5);
       doc.text(line, margin, remarkY);
       remarkY += 3.5;
     });
@@ -304,8 +305,9 @@ export function generateInvoicePDF(data) {
   // RIGHT SIDE: Totals
   const drawTotalRow = (label, value, opts = {}) => {
     const { bold, large } = opts;
+    totalsY = ensureRoom(totalsY, large ? 6 : 4.5);
     setDefaultFont(bold ? 'bold' : 'normal');
-    doc.setFontSize(large ? 11 : 9);
+    doc.setFontSize(large ? L.big : L.body);
     doc.setTextColor(...darkGray);
     doc.text(label, totalsLabelX, totalsY);
     doc.setTextColor(...black);
@@ -327,8 +329,8 @@ export function generateInvoicePDF(data) {
   if (rikshaVal > 0) drawTotalRow('Riksha Charges', `Rs. ${fmtNum(rikshaVal)}`);
 
   // Round off
-  if (Math.abs(roundOff) >= 0.01) {
-    drawTotalRow('Round Off', `Rs. ${roundOff >= 0 ? '+' : ''}${roundOff.toFixed(2)}`);
+  if (roundOff !== 0) {
+    drawTotalRow('Round Off', `Rs. ${roundOff > 0 ? '+' : ''}${formatAmount(roundOff)}`);
   }
 
   // Grand Total
@@ -352,8 +354,9 @@ export function generateInvoicePDF(data) {
       drawTotalRow('Pending', `Rs. ${formatIndian(bal)}`, { bold: true });
     } else {
       setDefaultFont('bold');
-      doc.setFontSize(9);
+      doc.setFontSize(L.body);
       doc.setTextColor(...black);
+      totalsY = ensureRoom(totalsY, 5);
       doc.text('PAID IN FULL', totalsValueX, totalsY, { align: 'right' });
       totalsY += 5;
     }
@@ -365,8 +368,9 @@ export function generateInvoicePDF(data) {
     if (balance > 0) {
       drawTotalRow('Pending', `Rs. ${formatIndian(balance)}`, { bold: true });
     } else if (balance === 0) {
+      totalsY = ensureRoom(totalsY, 5);
       setDefaultFont('bold');
-      doc.setFontSize(9);
+      doc.setFontSize(L.body);
       doc.setTextColor(...black);
       doc.text('PAID IN FULL', totalsValueX, totalsY, { align: 'right' });
       totalsY += 5;
@@ -386,5 +390,5 @@ export function generateInvoicePDF(data) {
     ? `${safeBuyer} - ${invoiceNo}`
     : `Estimate - ${invoiceNo || 'draft'}`;
 
-  return { pdfBase64, fileName };
+  return { pdfBase64, fileName, paper };
 }

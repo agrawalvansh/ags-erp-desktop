@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
   build: {
     chunkSizeWarningLimit: 600, // in kB
     outDir: 'dist',
+    // shared/*.js is plain CommonJS (also `require`d by the Electron main process)
+    commonjsOptions: { include: [/node_modules/, /shared[\\/]/] },
     rollupOptions: {
       // Exclude html2canvas — it's an optional transitive dep of jsPDF, never imported
       external: ['html2canvas'],

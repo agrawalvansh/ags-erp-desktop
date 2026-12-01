@@ -120,7 +120,7 @@ const SelectDropdown = ({
       {label && (
         <label
           htmlFor={selectId}
-          className="block text-[10px] font-bold text-[#434655] uppercase mb-1.5 ml-1"
+          className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1"
         >
           {label}
           {required && <span className="text-[#BA1A1A] ml-0.5">*</span>}

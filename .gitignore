@@ -29,3 +29,17 @@ dist
 .env
 .env.*
 !.env.example
+.claude/
+.agents/
+tests/erp.db
+# real business data - never commit
+docs/erp-PROD.db
+docs/prod-verification-lists*.md
+docs/prod-settle-approved*.txt
+
+# working documents kept only on the owner's PC
+docs/changes.md
+
+# tooling, not part of the product
+.codify/
+skills-lock.json

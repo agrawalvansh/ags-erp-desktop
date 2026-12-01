@@ -29,7 +29,7 @@ const LoginPage = () => {
       } else {
         setError('Wrong username or password');
       }
-    } catch (err) {
+    } catch {
       toast.error('Login failed. Please try again.');
     }
   };
@@ -63,10 +63,10 @@ const LoginPage = () => {
             >
               <Store size={28} className="text-white" />
             </div>
-            <h1 className="text-[#191C1E] font-black text-xl tracking-tight leading-none mb-1">
+            <h1 className="text-[#191C1E] font-bold text-xl tracking-tight leading-none mb-1">
               Amit General Stores
             </h1>
-            <p className="text-[#434655] font-bold text-[0.65rem] uppercase tracking-[0.2em] mb-6 opacity-70">
+            <p className="text-[#434655] font-semibold text-[0.65rem] uppercase tracking-[0.2em] mb-6 opacity-70">
               AGS ERP
             </p>
             <h2 className="text-[#191C1E] font-semibold text-2xl tracking-tight mb-1">
@@ -82,7 +82,7 @@ const LoginPage = () => {
             {/* Username Field */}
             <div className="space-y-2">
               <label
-                className="block text-[0.75rem] font-bold uppercase tracking-[0.05em] text-[#434655]"
+                className="block text-[0.75rem] font-semibold uppercase tracking-[0.05em] text-[#434655]"
                 htmlFor="username"
               >
                 Username
@@ -108,7 +108,7 @@ const LoginPage = () => {
             {/* Password Field */}
             <div className="space-y-2">
               <label
-                className="block text-[0.75rem] font-bold uppercase tracking-[0.05em] text-[#434655]"
+                className="block text-[0.75rem] font-semibold uppercase tracking-[0.05em] text-[#434655]"
                 htmlFor="password"
               >
                 Password

@@ -18,7 +18,7 @@ const ErrorBoundary = () => {
         </div>
 
         {/* Heading */}
-        <h1 className="text-2xl font-extrabold text-[#0F172A] tracking-tight mb-2">
+        <h1 className="text-2xl font-bold text-[#0F172A] tracking-tight mb-2">
           Something went wrong
         </h1>
         <p className="text-[#64748B] leading-relaxed mb-6">
