@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import { toast } from 'react-hot-toast';
-import { listPrinters, sendToPrinter, saveAsPdf } from '../utils/pdfActions';
+import { listPrinters, sendToPrinter, saveAsPdf, printerTargetName } from '../utils/pdfActions';
 import PdfSavedToast from '../components/PdfSavedToast';
 import { DEFAULT_PAPER } from '../utils/paper';
 
@@ -27,9 +27,9 @@ export default function usePdfActions() {
   const [printerList, setPrinterList] = useState([]);
   const [defaultPrinter, setDefaultPrinter] = useState('');
   const [selectedPrinter, setSelectedPrinter] = useState('');
-  const [isPrinting, setIsPrinting] = useState(false);
   const generateRef = useRef(null);   // (paper) => { pdfBase64, fileName, paper }
   const metaRef = useRef({});          // extra facts the page wants to keep next to the PDF (e.g. a product count)
+  const printSubmittedRef = useRef(false);
 
   const closeModal = useCallback(() => {
     setShowPrinterModal(false);
@@ -42,6 +42,7 @@ export default function usePdfActions() {
    * The first build is synchronous, so an error in it reaches the caller's own try / catch.
    */
   const openPdf = useCallback((generate, meta = {}) => {
+    printSubmittedRef.current = false;
     generateRef.current = generate;
     metaRef.current = meta;
     const first = generate(DEFAULT_PAPER);
@@ -66,17 +67,22 @@ export default function usePdfActions() {
   }, []);
 
   const confirmPrint = async () => {
-    if (!pending) return;
-    setIsPrinting(true);
-    const result = await sendToPrinter(invoke, {
+    if (!pending || printSubmittedRef.current) return;
+    printSubmittedRef.current = true;
+    const job = {
       pdfBase64: pending.pdfBase64,
       printerName: selectedPrinter,
       defaultPrinter,
       fileName: pending.fileName,
-    });
-    if (result.ok) toast.success(result.message); else toast.error(result.message);
-    setIsPrinting(false);
+    };
+    // Close the dialog immediately so the UI is never blocked while PDFtoPrinter.exe runs;
+    // update the loading toast once the main process confirms success or failure.
     closeModal();
+    const target = printerTargetName({ printerName: job.printerName, defaultPrinter: job.defaultPrinter });
+    const toastId = toast.loading(`Printing to ${target}...`);
+    const result = await sendToPrinter(invoke, job);
+    if (result.ok) toast.success(result.message, { id: toastId });
+    else toast.error(result.message, { id: toastId });
   };
 
   const savePdf = async () => {
@@ -107,7 +113,7 @@ export default function usePdfActions() {
       onSelectPrinter: setSelectedPrinter,
       onPrint: confirmPrint,
       onDownload: savePdf,
-      isPrinting,
+      isPrinting: false,
       paper: pending?.paper || DEFAULT_PAPER,
       onPaperChange: changePaper,
     },

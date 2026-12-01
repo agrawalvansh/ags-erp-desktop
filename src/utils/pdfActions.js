@@ -21,12 +21,17 @@ export async function listPrinters(invoke) {
   }
 }
 
+/** Human-readable printer name for toast messages. */
+export function printerTargetName({ printerName, defaultPrinter } = {}) {
+  return printerName || (defaultPrinter ? `${defaultPrinter} (default printer)` : 'the default printer');
+}
+
 /** { ok:true, message } | { ok:false, message } */
 export async function sendToPrinter(invoke, { pdfBase64, printerName, fileName, defaultPrinter }) {
   try {
     // An empty printerName still means "use the system default printer" — only the wording of the message uses its name.
     const res = await invoke('print:pdf', { pdfBase64, printerName: printerName || undefined, fileName });
-    const target = printerName || (defaultPrinter ? `${defaultPrinter} (default printer)` : 'the default printer');
+    const target = printerTargetName({ printerName, defaultPrinter });
     if (res?.success) return { ok: true, message: `Print job sent successfully to ${target}` };
     return { ok: false, message: `Failed to print: ${res?.error || 'unknown error'}` };
   } catch (err) {

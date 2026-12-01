@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { formatWhole } from '../../utils/formatMoney';
 import { normalizePaper } from '../../utils/paper';
 import { formatDMY, getLocalDateString } from '../../utils/dateUtils';
+import { clipToWidth } from '../../utils/pdfLayout';
 
 // Paper layouts of the two side-by-side tables (millimetres; font sizes in points). A4 = the original values: landscape.
 // A5 (the default) is PORTRAIT: A5 paper is loaded upright in the printer tray, so the page is built upright and no
@@ -60,12 +61,12 @@ export function generateLedgerPDF({
   doc.setFontSize(L.info);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...darkGray);
-  doc.text(`${labels.party}: ${buyer.name || labels.empty}`, MARGIN, 22);
+  doc.text(clipToWidth(doc, `${labels.party}: ${buyer.name || labels.empty}`, L.detailX - 4), MARGIN, 22);
   doc.text(`ID: ${slug}`, MARGIN, 27);
   if (buyer.mobile) doc.text(`Mobile: ${buyer.mobile}`, MARGIN + L.detailX, 22);
   // a long address is cut with "..." (never mid-word without a sign that something is missing)
   const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 3).trimEnd()}...` : text);
-  if (buyer.address) doc.text(`Address: ${clip(buyer.address, L.addrMax)}`, MARGIN + L.detailX, 27);
+  if (buyer.address) doc.text(clipToWidth(doc, `Address: ${clip(buyer.address, L.addrMax)}`, pageWidth - MARGIN - (MARGIN + L.detailX)), MARGIN + L.detailX, 27);
 
   const dateRange = [fromDate, toDate].filter(Boolean).join(' to ');
   if (dateRange) {

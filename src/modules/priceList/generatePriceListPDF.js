@@ -3,6 +3,7 @@ import { normalizePaper } from '../../utils/paper';
 import autoTable from 'jspdf-autotable';
 import { getLocalDateString, formatDMY } from '../../utils/dateUtils';
 import { formatRate } from '../../utils/formatMoney';
+import { createPdfPaginator } from '../../utils/pdfLayout';
 
 /**
  * Format date to DD/MM/YYYY
@@ -172,7 +173,8 @@ export function generatePriceListPDF(data) {
   });
 
   // ─── Footer summary ───
-  y = doc.lastAutoTable.finalY + 8;
+  const { ensureRoom } = createPdfPaginator(doc, margin);
+  y = ensureRoom(doc.lastAutoTable.finalY + 8, 5);
   setDefaultFont('bold');
   doc.setFontSize(L.body);
   doc.setTextColor(...darkGray);

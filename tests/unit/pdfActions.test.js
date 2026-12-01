@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', '..', 'src', 'utils', 'pdfActions.js')).href);
@@ -99,4 +100,22 @@ test('sendToPrinter: with no printer chosen the system default is still used, an
   assert.equal(calls[0].printerName, undefined, 'still sent WITHOUT a printer name = the system default, exactly as before');
   assert.equal((await sendToPrinter(invoke, { ...pdf, printerName: 'Canon', defaultPrinter: 'HP LaserJet' })).message, 'Print job sent successfully to Canon');
   assert.equal((await sendToPrinter(invoke, { ...pdf, printerName: '' })).message, 'Print job sent successfully to the default printer');
+});
+
+test('printerTargetName formats selected printer, named default, or fallback default', async () => {
+  const { printerTargetName } = await load();
+  assert.equal(printerTargetName({ printerName: 'Brother DCP-B7640DW', defaultPrinter: 'HP' }), 'Brother DCP-B7640DW');
+  assert.equal(printerTargetName({ printerName: '', defaultPrinter: 'Brother DCP-B7640DW' }), 'Brother DCP-B7640DW (default printer)');
+  assert.equal(printerTargetName({}), 'the default printer');
+});
+
+test('usePdfActions closes the dialog before waiting on print and updates the loading toast with the result', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'hooks', 'usePdfActions.jsx'), 'utf8');
+  const confirmBlock = src.slice(src.indexOf('const confirmPrint'), src.indexOf('const savePdf'));
+  const closeIdx = confirmBlock.indexOf('closeModal()');
+  const loadingIdx = confirmBlock.indexOf('toast.loading(');
+  const sendIdx = confirmBlock.indexOf('await sendToPrinter(');
+  assert.ok(closeIdx > 0 && loadingIdx > closeIdx && sendIdx > loadingIdx, 'closeModal -> toast.loading -> await sendToPrinter');
+  assert.match(confirmBlock, /toast\.success\(result\.message,\s*\{\s*id:\s*toastId\s*\}\)/);
+  assert.match(confirmBlock, /toast\.error\(result\.message,\s*\{\s*id:\s*toastId\s*\}\)/);
 });

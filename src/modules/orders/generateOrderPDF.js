@@ -4,6 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { NotoSansDevanagariBase64 } from '../../assets/fonts/NotoSansDevanagari';
 import { formatWhole, formatRate } from '../../utils/formatMoney';
 import { formatDMY } from '../../utils/dateUtils';
+import { createPdfPaginator, drawWrappedText } from '../../utils/pdfLayout';
 
 // ─── Formatting helpers ───
 const fmtQty = (val) => {
@@ -110,6 +111,7 @@ export function generateOrderPDF(data) {
   doc.text(orderType.includes('Customer') ? 'CUSTOMER DETAILS' : 'SUPPLIER DETAILS', leftX, leftY);
   leftY += 5;
 
+  const leftValMaxW = rightLabelX - (leftX + L.labelGap) - 4;
   const drawLeftRow = (label, value) => {
     if (!value) return;
     setDefaultFont('normal');
@@ -118,8 +120,7 @@ export function generateOrderPDF(data) {
     doc.text(`${label}:`, leftX, leftY);
     setDefaultFont('bold');
     doc.setTextColor(...black);
-    doc.text(String(value), leftX + L.labelGap, leftY);
-    leftY += 4.5;
+    leftY = drawWrappedText(doc, String(value), leftX + L.labelGap, leftY, leftValMaxW, 4.5);
   };
 
   drawLeftRow('Name', partyName);
@@ -253,8 +254,16 @@ export function generateOrderPDF(data) {
 
   y = doc.lastAutoTable.finalY + 6;
 
+  const { ensureRoom, moveWholeBlockIfNeeded } = createPdfPaginator(doc, margin);
+
   // ─── REMARK ───
   if (remark && remark.trim()) {
+    setDefaultFont('normal');
+    doc.setFontSize(L.body);
+    const remarkLines = doc.splitTextToSize(remark.trim(), contentWidth - 15);
+    const noteHeight = 4 + remarkLines.length * 3.5;
+    y = moveWholeBlockIfNeeded(y, noteHeight);
+    y = ensureRoom(y, 7.5);
     setDefaultFont('bold');
     doc.setFontSize(L.small);
     doc.setTextColor(...medGray);
@@ -262,29 +271,30 @@ export function generateOrderPDF(data) {
     setDefaultFont('normal');
     doc.setFontSize(L.body);
     doc.setTextColor(...black);
-    const remarkLines = doc.splitTextToSize(remark.trim(), contentWidth - 15);
     let remarkY = y + 4;
     remarkLines.forEach((line) => {
+      remarkY = ensureRoom(remarkY, 3.5);
       doc.text(line, margin, remarkY);
       remarkY += 3.5;
     });
     y = remarkY + 2; // advance y past the remark block
   }
 
-  // ─── Total items count ───
+  // ─── Total items count + Advance payment ───
   const totalQty = orderItems.reduce((sum, item) => sum + (parseFloat(item.quantity) || 0), 0);
+  const advance = parseFloat(paymentAmount) || 0;
   const totalCountX = pageWidth - margin;
+  // Keep Total Items and Advance together on the next page when they don't fit at the bottom
+  y = moveWholeBlockIfNeeded(y, advance > 0 ? 22 : 6);
+  y = ensureRoom(y, 6);
   setDefaultFont('bold');
   doc.setFontSize(L.count);
   doc.setTextColor(...black);
   doc.text(`Total Items: ${orderItems.length}  |  Total Qty: ${fmtQty(totalQty)}`, totalCountX, y + 2, { align: 'right' });
 
   // ─── Advance payment: money received from the customer / paid to the supplier with this order ───
-  const advance = parseFloat(paymentAmount) || 0;
   if (advance > 0) {
-    const pageHeight = doc.internal.pageSize.getHeight();
-    let ay = y + 11;
-    if (ay + 12 > pageHeight - margin) { doc.addPage(); ay = margin + 6; }   // never run off the bottom of the page
+    let ay = ensureRoom(y + 11, 12);
     const labelX = pageWidth - margin - L.detailBlock;
     setDefaultFont('normal');
     doc.setFontSize(L.body);

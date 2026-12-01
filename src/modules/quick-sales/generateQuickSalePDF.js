@@ -4,6 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { NotoSansDevanagariBase64 } from '../../assets/fonts/NotoSansDevanagari';
 import { formatAmount } from '../../../shared/invoiceTotals';
 import { formatDMY } from '../../utils/dateUtils';
+import { createPdfPaginator } from '../../utils/pdfLayout';
 
 // ─── Formatting helpers ───
 const formatIndian = (num) => {
@@ -215,39 +216,58 @@ export function generateQuickSalePDF(data) {
   const totalsBlockWidth = L.totalsBlock;
   const totalsLabelX = pageWidth - margin - totalsBlockWidth;
   const totalsValueX = pageWidth - margin;
-  let totalsY = y;
-  // The note and the totals must never run off the bottom of the page: a row that does not fit starts a new page.
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const bottomLimit = pageHeight - margin;
-  const ensureRoom = (yNow, need) => {
-    if (yNow + need <= bottomLimit) return yNow;
+  // Move the entire note + totals section together to the next page when it fits on one page
+  // instead of stranding "NOTE:" or splitting the two columns across extra blank pages.
+  const { bottomLimit, moveWholeBlockIfNeeded, ensureRoom: baseEnsureRoom } = createPdfPaginator(doc, margin);
+  const ensureRoom = (yNow, need, pageState) => baseEnsureRoom(yNow, need, pageState);
+
+  const hasRemark = Boolean(remark && remark.trim() && !isPrivateNote);
+  let remarkLines = [];
+  if (hasRemark) {
+    setDefaultFont('normal');
+    doc.setFontSize(L.body);
+    remarkLines = doc.splitTextToSize(remark.trim(), totalsLabelX - margin - 10);
+  }
+  const noteHeight = remarkLines.length > 0 ? 4 + remarkLines.length * 3.5 : 0;
+  const totalsHeight = 4.5 + (roundOff !== 0 ? 4.5 : 0) + 1 + 6;
+  const blockHeight = Math.max(noteHeight, totalsHeight);
+
+  y = moveWholeBlockIfNeeded(y, blockHeight);
+  if (y + Math.max(remarkLines.length > 0 ? 7.5 : 0, 4.5) > bottomLimit) {
     doc.addPage();
-    return margin + 4;
-  };
+    y = margin + 4;
+  }
+
+  const bottomStartPage = doc.getCurrentPageInfo().pageNumber;
+  const bottomStartY = y;
 
   // LEFT: Remark (skip if private note is checked)
-  if (remark && remark.trim() && !isPrivateNote) {
+  if (remarkLines.length > 0) {
+    const remarkPage = { page: bottomStartPage };
+    let remarkY = bottomStartY;
+    remarkY = ensureRoom(remarkY, 7.5, remarkPage);
     setDefaultFont('bold');
     doc.setFontSize(L.small);
     doc.setTextColor(...medGray);
-    doc.text('NOTE:', margin, y);
+    doc.text('NOTE:', margin, remarkY);
     setDefaultFont('normal');
     doc.setFontSize(L.body);
     doc.setTextColor(...black);
-    const maxRemarkWidth = totalsLabelX - margin - 10;
-    const remarkLines = doc.splitTextToSize(remark.trim(), maxRemarkWidth);
-    let remarkY = y + 4;
+    remarkY += 4;
     remarkLines.forEach((line) => {
-      remarkY = ensureRoom(remarkY, 3.5);
+      remarkY = ensureRoom(remarkY, 3.5, remarkPage);
       doc.text(line, margin, remarkY);
       remarkY += 3.5;
     });
   }
 
-  // RIGHT: Totals
+  // RIGHT: Totals (start on the same page as NOTE:, sharing pages if multi-page)
+  doc.setPage(bottomStartPage);
+  const totalsPage = { page: bottomStartPage };
+  let totalsY = bottomStartY;
   const drawTotalRow = (label, value, opts = {}) => {
     const { bold, large } = opts;
-    totalsY = ensureRoom(totalsY, large ? 6 : 4.5);
+    totalsY = ensureRoom(totalsY, large ? 6 : 4.5, totalsPage);
     setDefaultFont(bold ? 'bold' : 'normal');
     doc.setFontSize(large ? L.big : L.body);
     doc.setTextColor(...darkGray);
@@ -267,6 +287,7 @@ export function generateQuickSalePDF(data) {
   totalsY += 1;
   drawTotalRow('Grand Total', `Rs. ${formatIndian(grandTotal)}`, { bold: true, large: true });
 
+  doc.setPage(doc.getNumberOfPages());
   y = Math.max(y, totalsY) + 5;
 
   // ─── Return PDF data ───

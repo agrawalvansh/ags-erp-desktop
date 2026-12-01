@@ -426,6 +426,7 @@ registerIpcHandlers(ipcMain, db);
 const NodePdfPrinter = require('node-pdf-printer');
 const fs = require('fs');
 const os = require('os');
+const { printWithPdfToPrinter } = require('./shared/printPdf');
 
 // List the installed printers for the print dialogs (Invoice, Quick Sale, Orders, Ledger, Price List).
 // Electron's own list answers in ~10 ms. The old way (node-pdf-printer -> cmd -> cscript prnmngr.vbs) took
@@ -487,31 +488,38 @@ ipcMain.handle('print:showInFolder', async (_event, { filePath } = {}) => {
 });
 
 ipcMain.handle('print:pdf', async (_event, { pdfBase64, printerName, fileName }) => {
+  let tempDir;
   try {
     if (!pdfBase64) return { success: false, error: 'No PDF data provided' };
 
-    // Write PDF to temp file (async to avoid blocking UI)
-    const tempDir = os.tmpdir();
+    // Isolated temp subfolder per print job so back-to-back prints never overwrite or delete each other's file
+    tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ags-print-'));
     // only a plain file name is accepted: "..\\x" or "C:\\x" can not write outside the temp folder
     const safeName = path.basename(String(fileName || 'invoice')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'invoice';
     const tempFile = path.join(tempDir, safeName + '.pdf');
     const buffer = Buffer.from(pdfBase64, 'base64');
     await fs.promises.writeFile(tempFile, buffer);
 
-    if (printerName) {
+    if (process.platform === 'win32') {
+      await printWithPdfToPrinter(tempFile, printerName);
+    } else if (printerName) {
       await NodePdfPrinter.printFiles([tempFile], printerName);
     } else {
       await NodePdfPrinter.printFiles([tempFile]);
     }
 
+    const dirToClean = tempDir;
     setTimeout(() => {
-      fs.unlink(tempFile, (err) => {
-        if (err) console.warn(`[print:pdf] Failed to clean up temp file ${tempFile}:`, err.message);
+      fs.rm(dirToClean, { recursive: true, force: true }, (err) => {
+        if (err) console.warn(`[print:pdf] Failed to clean up temp dir ${dirToClean}:`, err.message);
       });
     }, 30000);
 
     return { success: true };
   } catch (err) {
+    if (tempDir) {
+      fs.rm(tempDir, { recursive: true, force: true }, () => {});
+    }
     return { success: false, error: err.message };
   }
 });

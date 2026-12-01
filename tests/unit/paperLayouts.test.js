@@ -127,24 +127,67 @@ test('order PDF prints the advance payment (customer: received, supplier: paid) 
   }
 });
 
-test('invoice and quick-sale totals never run off the bottom of the page (any number of items, many payments, long note)', () => {
+test('invoice and quick-sale totals never run off the bottom of the page, never orphan NOTE:, and never split note/totals onto a blank extra page', () => {
   const longNote = 'Deliver after 5 pm, call before coming. '.repeat(12);
+  const shortNote = 'cash paid.';
   const payments = Array.from({ length: 6 }, (_, i) => ({ payment_amount: 100, payment_type: 'Cash', payment_date: '2026-11-2' + i, remark: '' }));
+  const perPage = (res) => [...raw(res).matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) =>
+    [...m[1].matchAll(/([\d.]+) ([\d.]+) Td\s*\n?\((.*?)\) Tj/g)].map((r) => ({ fromBottom: +r[2] / MM, t: r[3] }))
+  );
   for (const paper of ['A5', 'A4']) {
     const heightMM = paper === 'A5' ? 210 : 297;
     for (let n = 1; n <= 40; n++) {
       const its = items.slice(0, 1).flatMap(() => Array.from({ length: n }, (_, i) => ({ ...items[i % items.length], code: 'p' + i })));
       const checks = {
+        invoiceShort: M.invoice.generateInvoicePDF({ invoiceNo: 'E-1', invoiceDate: '2026-11-22', buyer: 'Vansh', customerId: 'AGS-C-2', invoiceItems: its, total: 5775, packing: 50, freight: 20, riksha: 10, roundOff: 0.3, grandTotal: 5855, remark: shortNote, payments: [], paper }),
+        quickShort: M.quick.generateQuickSalePDF({ qsId: 'QS-295', saleDate: '2026-11-24', invoiceItems: its, total: 80477, roundOff: 0, grandTotal: 80477, remark: shortNote, paper }),
         invoice: M.invoice.generateInvoicePDF({ invoiceNo: 'E-1', invoiceDate: '2026-11-22', buyer: 'Vansh', customerId: 'AGS-C-2', invoiceItems: its, total: 5775, packing: 50, freight: 20, riksha: 10, roundOff: 0.3, grandTotal: 5855, remark: longNote, payments, paymentsList: payments, paper }),
         quick: M.quick.generateQuickSalePDF({ qsId: 'QS-1', saleDate: '2026-11-22', invoiceItems: its, total: 5775, roundOff: 0.3, grandTotal: 5775, remark: longNote, paper }),
       };
       for (const [name, res] of Object.entries(checks)) {
-        const runs = [...raw(res).matchAll(/stream\n([\s\S]*?)\nendstream/g)].flatMap((m) => [...m[1].matchAll(/([\d.]+) ([\d.]+) Td\s*\n?\((.*?)\) Tj/g)].map((r) => ({ fromBottom: +r[2] / MM, t: r[3] })));
+        const pgs = perPage(res);
+        const runs = pgs.flat();
         const lowest = Math.min(...runs.map((r) => r.fromBottom));
         assert.ok(lowest >= 6, `${name} ${paper} with ${n} items: a line sits ${lowest.toFixed(1)} mm from the bottom edge (off the page or in the margin)`);
         assert.ok(lowest <= heightMM, 'sanity');
         assert.ok(runs.some((r) => r.t === 'Grand Total'), `${name} ${paper} ${n} items: the Grand Total line must be printed`);
+        const notePage = pgs.findIndex((p) => p.some((r) => r.t === 'NOTE:'));
+        const textPage = pgs.findIndex((p) => p.some((r) => r.t.includes('cash paid.') || r.t.includes('Deliver after')));
+        const subtotalPage = pgs.findIndex((p) => p.some((r) => r.t === 'Subtotal'));
+        const grandPage = pgs.findIndex((p) => p.some((r) => r.t === 'Grand Total'));
+        assert.equal(notePage, textPage, `${name} ${paper} ${n} items: NOTE: and its first line must stay on the same page`);
+        if (name.endsWith('Short')) {
+          assert.equal(notePage, subtotalPage, `${name} ${paper} ${n} items: short note and Subtotal must sit together on the same page`);
+          assert.equal(subtotalPage, grandPage, `${name} ${paper} ${n} items: Subtotal and Grand Total must stay on the same page`);
+        }
       }
+    }
+  }
+});
+
+test('order and price-list PDFs never clip footers off the bottom and wrap long A5 party info cleanly', () => {
+  const perPage = (res) => [...raw(res).matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) =>
+    [...m[1].matchAll(/([\d.]+) ([\d.]+) Td\s*\n?\((.*?)\) Tj/g)].map((r) => ({ xmm: +r[1] / MM, fromBottom: +r[2] / MM, t: r[3] }))
+  );
+  for (const paper of ['A5', 'A4']) {
+    for (let n = 1; n <= 40; n++) {
+      const its = Array.from({ length: n }, (_, i) => ({ ...items[i % items.length], code: 'p' + i }));
+      const ord = M.order.generateOrderPDF({
+        orderType: 'Customer Order', orderId: 'O-C-1', orderDate: '2026-11-23',
+        partyName: 'Shree Mahalaxmi Stainless Steel & Pooja Bhandar', mobileNo: '9876543210',
+        address: 'Shop 12, Ground Floor, Sarafa Bazaar Road, Near Clock Tower, Nashik 422001',
+        status: 'Received', remark: 'Urgent dispatch before evening.', orderItems: its,
+        paymentAmount: 500, paymentType: 'Cash', paymentDate: '2026-11-23', paper,
+      });
+      const ordRuns = perPage(ord).flat();
+      assert.ok(Math.min(...ordRuns.map((r) => r.fromBottom)) >= 6, `order ${paper} ${n} items clipped bottom`);
+      assert.ok(ordRuns.some((r) => /Total Items:/.test(r.t)), `order ${paper} ${n} items missing Total Items`);
+      assert.ok(ordRuns.some((r) => r.t === 'Advance Received'), `order ${paper} ${n} items missing Advance`);
+
+      const price = M.price.generatePriceListPDF({ products: its.map((it) => ({ ...it, updatedAt: '2026-11-20' })), includeCostPrice: true, paper });
+      const priceRuns = perPage(price).flat();
+      assert.ok(Math.min(...priceRuns.map((r) => r.fromBottom)) >= 6, `price ${paper} ${n} items clipped bottom`);
+      assert.ok(priceRuns.some((r) => r.t === `Total Products: ${n}`), `price ${paper} ${n} items missing footer`);
     }
   }
 });
