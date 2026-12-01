@@ -146,6 +146,7 @@ test('invoice and quick-sale totals never run off the bottom of the page, never 
       };
       for (const [name, res] of Object.entries(checks)) {
         const pgs = perPage(res);
+        assert.ok(pgs.every((p) => p.length > 0), `${name} ${paper} ${n} items: a blank page (note/totals skipped a whole page)`);
         const runs = pgs.flat();
         const lowest = Math.min(...runs.map((r) => r.fromBottom));
         assert.ok(lowest >= 6, `${name} ${paper} with ${n} items: a line sits ${lowest.toFixed(1)} mm from the bottom edge (off the page or in the margin)`);
@@ -172,17 +173,25 @@ test('order and price-list PDFs never clip footers off the bottom and wrap long 
   for (const paper of ['A5', 'A4']) {
     for (let n = 1; n <= 40; n++) {
       const its = Array.from({ length: n }, (_, i) => ({ ...items[i % items.length], code: 'p' + i }));
-      const ord = M.order.generateOrderPDF({
-        orderType: 'Customer Order', orderId: 'O-C-1', orderDate: '2026-11-23',
-        partyName: 'Shree Mahalaxmi Stainless Steel & Pooja Bhandar', mobileNo: '9876543210',
-        address: 'Shop 12, Ground Floor, Sarafa Bazaar Road, Near Clock Tower, Nashik 422001',
-        status: 'Received', remark: 'Urgent dispatch before evening.', orderItems: its,
-        paymentAmount: 500, paymentType: 'Cash', paymentDate: '2026-11-23', paper,
-      });
-      const ordRuns = perPage(ord).flat();
-      assert.ok(Math.min(...ordRuns.map((r) => r.fromBottom)) >= 6, `order ${paper} ${n} items clipped bottom`);
-      assert.ok(ordRuns.some((r) => /Total Items:/.test(r.t)), `order ${paper} ${n} items missing Total Items`);
-      assert.ok(ordRuns.some((r) => r.t === 'Advance Received'), `order ${paper} ${n} items missing Advance`);
+      for (const remark of ['', 'Urgent dispatch before evening.', 'Deliver after 5 pm, call before coming. '.repeat(10)]) {
+        const ord = M.order.generateOrderPDF({
+          orderType: 'Customer Order', orderId: 'O-C-1', orderDate: '2026-11-23',
+          partyName: 'Shree Mahalaxmi Stainless Steel & Pooja Bhandar', mobileNo: '9876543210',
+          address: 'Shop 12, Ground Floor, Sarafa Bazaar Road, Near Clock Tower, Nashik 422001',
+          status: 'Received', remark, orderItems: its,
+          paymentAmount: 500, paymentType: 'Cash', paymentDate: '2026-11-23', paper,
+        });
+        const ordPages = perPage(ord);
+        const ordRuns = ordPages.flat();
+        assert.ok(ordPages.every((p) => p.length > 0), `order ${paper} ${n} items: a blank page`);
+        assert.ok(Math.min(...ordRuns.map((r) => r.fromBottom)) >= 6, `order ${paper} ${n} items clipped bottom`);
+        assert.ok(ordRuns.some((r) => /Total Items:/.test(r.t)), `order ${paper} ${n} items missing Total Items`);
+        assert.ok(ordRuns.some((r) => r.t === 'Advance Received'), `order ${paper} ${n} items missing Advance`);
+        // the Total Items line and the Advance row are one block: never one on a page and the other on the next
+        const totalPage = ordPages.findIndex((p) => p.some((r) => /Total Items:/.test(r.t)));
+        const advPage = ordPages.findIndex((p) => p.some((r) => r.t === 'Advance Received'));
+        assert.equal(totalPage, advPage, `order ${paper} ${n} items (remark ${remark.length} chars): Total Items on page ${totalPage + 1}, Advance on page ${advPage + 1}`);
+      }
 
       const price = M.price.generatePriceListPDF({ products: its.map((it) => ({ ...it, updatedAt: '2026-11-20' })), includeCostPrice: true, paper });
       const priceRuns = perPage(price).flat();

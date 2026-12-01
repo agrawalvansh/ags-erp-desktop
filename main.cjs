@@ -487,6 +487,13 @@ ipcMain.handle('print:showInFolder', async (_event, { filePath } = {}) => {
   }
 });
 
+// Names of the printers Windows knows (Electron's own list); [] when the window is gone, so the check is simply skipped
+const listInstalledPrinterNames = async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return [];
+  const list = await mainWindow.webContents.getPrintersAsync();
+  return list.map((p) => p.name).filter(Boolean);
+};
+
 ipcMain.handle('print:pdf', async (_event, { pdfBase64, printerName, fileName }) => {
   let tempDir;
   try {
@@ -501,7 +508,8 @@ ipcMain.handle('print:pdf', async (_event, { pdfBase64, printerName, fileName })
     await fs.promises.writeFile(tempFile, buffer);
 
     if (process.platform === 'win32') {
-      await printWithPdfToPrinter(tempFile, printerName);
+      // PDFtoPrinter.exe answers "success" even for an unknown printer, so the installed printers are checked first
+      await printWithPdfToPrinter(tempFile, printerName, { listPrinters: listInstalledPrinterNames });
     } else if (printerName) {
       await NodePdfPrinter.printFiles([tempFile], printerName);
     } else {

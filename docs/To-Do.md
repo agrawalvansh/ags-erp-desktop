@@ -22,6 +22,7 @@
 | N1 | **Upgrade Electron** (37 is out of support) and `electron-builder` 24 → 26; `npm audit fix` for vite / react-router / tmp; re-test `better-sqlite3` ABI and the printing path | M | Audit B-01 (owner: "ship Electron 37 now, upgrade in the next release") |
 | N2 | **Backups (CHG-030):** keep the pre-migration backup (only the newest), add a weekly backup keeping 4 and a "Backup now / Open backup folder" action; startup `PRAGMA integrity_check` with a friendly recovery dialog | M | Audit C-01 — the shop's only copy of its data |
 | N3 | **Reminder scan rewrite (CHG-031):** compute "pending" from **linked payments**, per customer, skip manual rows; then reminders can be switched on safely | M | Audit A-09 — until then keep customer reminders off |
+| N4a | **2.7.1 printing fix — real test print:** install 2.7.1 and print once on the Brother (A5 and A4, invoice + quick sale + order); the app can only confirm that the job reached the Windows queue (`docs/RELEASE_NOTES_2.7.1.md`) | Owner | Code + tests done; no real paper test yet |
 | N4 | **Print job carries the paper size (CHG-023):** hand A5 / A4 to the printer driver; needs a **real test print** on the office printer | S + owner | Today the user chooses the paper in the dialog and loads the tray |
 
 ## 3. Features requested by the owner (not started)

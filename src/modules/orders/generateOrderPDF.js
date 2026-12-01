@@ -285,7 +285,9 @@ export function generateOrderPDF(data) {
   const advance = parseFloat(paymentAmount) || 0;
   const totalCountX = pageWidth - margin;
   // Keep Total Items and Advance together on the next page when they don't fit at the bottom
-  y = moveWholeBlockIfNeeded(y, advance > 0 ? 22 : 6);
+  // (the Advance row sits ADV_OFFSET below the Total line and needs ADV_NEED mm itself: ONE set of numbers for both checks)
+  const ADV_OFFSET = 11, ADV_NEED = 12;
+  y = moveWholeBlockIfNeeded(y, advance > 0 ? ADV_OFFSET + ADV_NEED : 6);
   y = ensureRoom(y, 6);
   setDefaultFont('bold');
   doc.setFontSize(L.count);
@@ -294,7 +296,7 @@ export function generateOrderPDF(data) {
 
   // ─── Advance payment: money received from the customer / paid to the supplier with this order ───
   if (advance > 0) {
-    let ay = ensureRoom(y + 11, 12);
+    let ay = ensureRoom(y + ADV_OFFSET, ADV_NEED);
     const labelX = pageWidth - margin - L.detailBlock;
     setDefaultFont('normal');
     doc.setFontSize(L.body);
