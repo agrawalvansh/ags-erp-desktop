@@ -100,7 +100,6 @@
     "report:whole-rupee": "electron scripts/whole-rupee-report.cjs",
     "report:prod-readiness": "electron scripts/prod-readiness-report.cjs",
     "settle:invoices": "electron scripts/settle-invoices.cjs",
-    "print:diagnose": "electron scripts/print-diagnose.cjs",
     "start": "electron .",
     "package": "electron-builder",
     "postinstall": "electron-builder install-app-deps"

@@ -431,32 +431,22 @@ const os = require('os');
 // Electron's own list answers in ~10 ms. The old way (node-pdf-printer -> cmd -> cscript prnmngr.vbs) took
 // 1.3-2 s on a quiet machine, 5-8 s when antivirus/endpoint software scans the script, and fails outright
 // on Windows 11 24H2 builds without that script — so it is kept only as a fallback.
-// Which source fills the drop-down:  default = Electron (fast);  AGS_PRINTER_LIST=script = the old Windows script (prnmngr.vbs through
-// node-pdf-printer, exactly what 2.6.2 did — for comparing on another PC). Whichever is chosen, the other one is the fallback.
-// (The script path runs `... | find /i` through cmd: started from Git Bash, `find` can resolve to GNU find and fail — use PowerShell.)
 ipcMain.handle('print:listPrinters', async () => {
-  const viaElectron = async () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return null;
-    const list = await mainWindow.webContents.getPrintersAsync();
-    const def = list.find((p) => p.isDefault && p.name);
-    return { success: true, printers: list.map((p) => p.name).filter(Boolean), defaultPrinter: def ? def.name : '', source: 'electron' };
-  };
-  const viaScript = async () => {
-    const printers = await NodePdfPrinter.listPrinter('en-US');
-    return { success: true, printers, source: 'script' };
-  };
-  const order = process.env.AGS_PRINTER_LIST === 'script' ? [['script', viaScript], ['electron', viaElectron]] : [['electron', viaElectron], ['script', viaScript]];
-  let lastError = null;
-  for (const [name, fn] of order) {
-    try {
-      const res = await fn();
-      if (res && res.printers.length > 0) { console.log(`[print:listPrinters] ${res.printers.length} printer(s) from the ${name} list`); return res; }
-    } catch (err) {
-      lastError = err;
-      console.warn(`[print:listPrinters] ${name} list failed:`, err.message);
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const list = await mainWindow.webContents.getPrintersAsync();
+      const def = list.find((p) => p.isDefault && p.name);
+      return { success: true, printers: list.map((p) => p.name).filter(Boolean), defaultPrinter: def ? def.name : '' };
     }
+  } catch (err) {
+    console.warn('[print:listPrinters] Electron printer list failed, using fallback:', err.message);
   }
-  return { success: false, error: lastError ? lastError.message : 'No printers found', printers: [] };
+  try {
+    const printers = await NodePdfPrinter.listPrinter('en-US');
+    return { success: true, printers };
+  } catch (err) {
+    return { success: false, error: err.message, printers: [] };
+  }
 });
 
 // Save a generated PDF through a native "Save as" dialog and report what really happened:
