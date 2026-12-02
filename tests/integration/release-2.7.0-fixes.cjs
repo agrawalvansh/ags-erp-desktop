@@ -115,17 +115,6 @@ async function main() {
   assert.equal(one("SELECT cost_price c FROM products WHERE code = 'SOYA-1KG'").c, 55);
   ok('R-05: creating a product that already exists keeps its cost price when none is sent (0 / empty); a new cost price still replaces it');
 
-  // R-07 ─ migration v4 helper: the notification of ANOTHER account with the same invoice number is not overwritten
-  const { roundAllMoneyToWhole } = require(path.join(root, 'shared', 'wholeRupeeMigration.js'));
-  run("INSERT INTO invoices (invoice_id, customer_id, invoice_date, grand_total, status) VALUES ('N-1', 'C1', '2026-11-30', 1000.4, 'awaiting_payment')");
-  run("INSERT INTO customer_maal_account (customer_id, maal_date, maal_invoice_no, maal_amount) VALUES ('C1','2026-11-30','N-1',1000.4)");
-  run("INSERT INTO notifications (type, account_id, account_name, invoice_no, pending_amount, message, created_at, reminder_key) VALUES ('customer','C1','C1','N-1',1000.4,'m','2026-11-30','k-a')");
-  run("INSERT INTO notifications (type, account_id, account_name, invoice_no, pending_amount, message, created_at, reminder_key) VALUES ('customer','C2','C2','N-1',777,'m','2026-11-30','k-b')");
-  roundAllMoneyToWhole(db);
-  assert.equal(one("SELECT pending_amount a FROM notifications WHERE reminder_key = 'k-a'").a, 1000);
-  assert.equal(one("SELECT pending_amount a FROM notifications WHERE reminder_key = 'k-b'").a, 777);
-  ok("R-07: v4 refreshes the notification of the invoice owner only; the notification of another account with the same number keeps its amount");
-
   // R-08 ─ an overdue notice follows the invoice when it moves to another customer or its total changes
   for (const c of ['C3', 'C4']) run('INSERT INTO customers (customer_id, name, reminder_enabled, reminder_days) VALUES (?, ?, 1, 15)', c, 'Cust ' + c);
   const od = (await call('invoices:create', { customer_id: 'C3', invoice_date: '2026-01-01', payment_due_days: 5, items: [{ product_code: 'P1', quantity: 10, selling_price: 100 }] })).invoice_id;

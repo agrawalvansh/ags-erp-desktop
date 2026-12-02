@@ -52,9 +52,9 @@ function registerDevanagariFont(doc) {
 // ─── Paper layouts (millimetres; font sizes in points). A4 = the original values. A5 (148 mm wide) is the default
 // and has its own hard-coded values: smaller margins and fonts, narrower fixed columns (the Product column takes the rest).
 const LAYOUT = {
-  A4: { format: 'a4', margin: 14, title: 16, small: 8, body: 9, big: 11, pad: 2, headPad: 2.5, detailBlock: 62, totalsBlock: 72,
+  A4: { format: 'a4', margin: 14, title: 16, small: 8, caption: 10, body: 9, big: 11, pad: 2, headPad: 2.5, detailBlock: 62, totalsBlock: 72,
         cols: { sno: 8, size: 20, qty: 16, unit: 14, rate: 22, amount: 26 } },
-  A5: { format: 'a5', margin: 8, title: 14, small: 7, body: 8, big: 10, pad: 1.5, headPad: 2, detailBlock: 52, totalsBlock: 62,
+  A5: { format: 'a5', margin: 8, title: 14, small: 7, caption: 9, body: 8, big: 10, pad: 1.5, headPad: 2, detailBlock: 52, totalsBlock: 62,
         cols: { sno: 6, size: 15, qty: 13, unit: 10, rate: 17, amount: 20 } },
 };
 
@@ -121,8 +121,8 @@ export function generateInvoicePDF(data) {
 
   // LEFT: Bill To
   setDefaultFont('bold');
-  doc.setFontSize(L.small);
-  doc.setTextColor(...medGray);
+  doc.setFontSize(L.caption);   // same size and colour as "ESTIMATE DETAILS" and as the Quick Sale captions (bigger and black since 2.8.0)
+  doc.setTextColor(...black);
   doc.text('BILL TO', leftColX, leftY);
   leftY += 4;
 
@@ -146,8 +146,8 @@ export function generateInvoicePDF(data) {
 
   // RIGHT: Invoice Details (extreme right, values right-aligned)
   setDefaultFont('bold');
-  doc.setFontSize(L.small);
-  doc.setTextColor(...medGray);
+  doc.setFontSize(L.caption);
+  doc.setTextColor(...black);
   doc.text('ESTIMATE DETAILS', rightValX, rightY, { align: 'right' });
   rightY += 5;
 

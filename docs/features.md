@@ -64,6 +64,7 @@
 | 3.11 | Weight Calculator | Popup multi-weight quantity calculator for Kg products — enter multiple weights that sum into the Qty field |
 | 3.12 | Edit Line Item | Click edit icon to load item back into the add form |
 | 3.13 | Delete Line Item | Remove individual line items |
+| 3.20 | Copied from a Quick Sale | A new invoice opened by **Convert to Invoice** shows the copied lines and a blue "Items copied from QS-n" bar; customer boxes are empty, the add-item form waits for a customer (existing picker or "Customer Not Found → Add New Customer"); copied lines count as unsaved work; saving creates the invoice, adds missing products to the Price List and deletes the quick sale in one transaction |
 | 3.14 | Packing / Freight / Rikshaw | Additional charges added to invoice total |
 | 3.15 | Grand Total Calculation | Auto-calculates subtotal + extras, rounds to nearest ₹1 |
 | 3.16 | Round-off Display | Shows round-off amount applied |
@@ -135,7 +136,7 @@
 
 | # | Feature | Description |
 |---|---------|-------------|
-| 5.1 | Create Quick Sale | Simplified sale without customer — just items + total |
+| 5.1 | Create Quick Sale | Simplified sale — items + total; no customer account needed (optional customer details: see 5.20) |
 | 5.2 | Auto-Generate QS ID | Sequential ID (`QS-{N}`) with recycling |
 | 5.3 | Product Search in Quick Sale | Same searchable product dropdown as invoices with keyboard navigation |
 | 5.4 | Ad-hoc/Temporary Items | Add items not in the product database |
@@ -154,6 +155,8 @@
 | 5.17 | Unsaved Changes Detection | `isDirty` tracking + `useBlocker` + `NavigationWarningModal` |
 | 5.18 | Load by URL | Navigate to `/quick-sales/{qsId}` to load a specific quick sale |
 | 5.19 | Same Total Rule as Invoice | Quick-sale lines and total use the invoice rule (backend decides the total); decimal rates allowed; bad lines are refused with clear messages |
+| 5.20 | Optional Customer Details | Customer Name / Mobile Number / Address (all optional, stored on the quick sale, no customer account or ledger). When at least one is filled the PDF prints it on the left under "BILL TO" exactly like the invoice (A5 and A4, long text wraps); empty = the PDF is unchanged. The list search also finds a sale by name / mobile / address |
+| 5.21 | Convert to Invoice | On a saved, unchanged quick sale: **Convert to Invoice** + confirm popup → a new invoice with the lines (and remark / private flag) copied, customer left empty; the quick sale is deleted when that invoice is saved, hand-typed items are added to the Price List, existing products are never changed (see 3.20) |
 
 ---
 

@@ -10,7 +10,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-2.7.0-blue.svg)](package.json)
+[![Version](https://img.shields.io/badge/Version-2.8.0-blue.svg)](package.json)
 
 A production-grade, cross-platform desktop ERP application built for a real-world retail business. Manages **products, GST-ready invoices, customer/supplier accounts, purchase & sales orders, and double-entry ledgers**   all running 100% offline with zero recurring costs.
 
@@ -406,9 +406,9 @@ ags-erp-desktop/
 ├── preload.js                 # Context bridge   whitelisted window.api
 ├── db.js                      # Schema creation, migrations, validation, backup
 ├── ipcHandlers.js             # ~50 IPC channel handlers (CRUD for every module)
-├── shared/                    # Plain-JS modules used by BOTH the app and the data migrations
+├── shared/                    # Plain-JS modules used by BOTH the app and the tools / tests
 │   ├── invoiceTotals.js       # Money rules + the ONE invoice-status rule
-│   ├── wholeRupeeMigration.js, prodAlignment.js, settleInvoices.js, settleApproved.js   # data migrations v4–v6
+│   ├── customerDetails.js, settleInvoices.js   # quick-sale customer details cleaning; manual settle tool
 │   └── ledgerGuards.js        # DB triggers, re-created at every start
 ├── scripts/                   # Read-only readiness report, one-off settle script
 ├── tests/                     # unit/ (node --test) and integration/ (inside Electron)
@@ -439,10 +439,12 @@ ags-erp-desktop/
 ├── docs/                      # Technical documentation
 │   ├── features.md            # Complete 200+ feature catalog
 │   ├── design.md              # Design system reference
-│   ├── migrations.md          # Migration guide + the 2.7.0 data migrations
+│   ├── migrations.md          # Migration guide + history (v1–v6 removed in 2.8.0, next is v7)
 │   ├── testing.md             # Automated tests, tools, manual plan
 │   ├── To-Do.md               # The one backlog (what is still to implement)
 │   ├── RELEASE_NOTES_2.7.0.md # What changed in 2.7.0 and how to upgrade
+│   ├── RELEASE_NOTES_2.7.1.md # Printing fix
+│   ├── RELEASE_NOTES_2.8.0.md # Quick-sale customer details; migrations v1–v6 removed
 │   ├── code_review_*.md       # Production-readiness audit and its status
 │   └── USER_GUIDE.md          # End-user guide
 │
@@ -587,14 +589,14 @@ flowchart TD
 |---------|---------------|
 | **Foreign Key Enforcement** | `PRAGMA foreign_keys = ON` on every connection |
 | **Transaction Safety** | All multi-table writes wrapped in `BEGIN/COMMIT` |
-| **Pre-migration Backup** | A copy `erp.db.backup-vN-<time>` before every migration step |
+| **Pre-migration Backup** | `erp.db.pre-migration` before a pending migration (deleted after success); the data migrations of 2.7.0 also left permanent `erp.db.backup-vN-<time>` copies |
 | **Schema Validation** | Post-migration check verifies every table and column |
 | **Linked Entry Guards** | Invoice/order-linked ledger entries are immutable |
 | **Soft Delete** | Products use `is_deleted` flag to preserve FK references |
 | **Document Counters** | Counters never fall behind the highest existing number; a number is never reused |
-| **Self-checked Data Migrations** | Every data migration runs in one transaction, verifies its own result and rolls back on any difference (v2–v6, see `docs/migrations.md`) |
+| **Refuses too-old data files** | A data file older than schema v6 is not touched: the app asks to open it once with 2.7.1 first (`docs/migrations.md`) |
 | **Ledger Identity** | A ledger entry is found by its row id (or invoice number **and** customer), never by number alone; DB triggers refuse a ledger number that belongs to another customer's invoice |
-| **One Status Rule** | Invoice status comes from the linked payments through a single function used by the app and the migrations |
+| **One Status Rule** | Invoice status comes from the linked payments through a single function (`computeInvoiceStatus`) used everywhere |
 | **Idempotent Notifications** | `reminder_key` UNIQUE constraint prevents duplicate alerts |
 
 ---
@@ -605,11 +607,12 @@ flowchart TD
 |----------|------------|
 | [`docs/features.md`](docs/features.md) | Complete 200+ feature catalog organized by module |
 | [`docs/design.md`](docs/design.md) | Design system reference   colours, typography, components |
-| [`docs/migrations.md`](docs/migrations.md) | Database migration architecture, authoring rules and the 2.7.0 data migrations |
+| [`docs/migrations.md`](docs/migrations.md) | Database migration architecture, authoring rules and the migration history |
 | [`docs/testing.md`](docs/testing.md) | Automated tests, tools and the manual test plan |
 | [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | End-user guide |
 | [`docs/To-Do.md`](docs/To-Do.md) | The one backlog — everything still to implement |
 | [`docs/RELEASE_NOTES_2.7.0.md`](docs/RELEASE_NOTES_2.7.0.md) | What changed in 2.7.0 and how to upgrade safely |
+| [`docs/RELEASE_NOTES_2.8.0.md`](docs/RELEASE_NOTES_2.8.0.md) | What changed in 2.8.0 (quick-sale customer details, migrations v1–v6 removed) |
 | [`docs/code_review_findings.md`](docs/code_review_findings.md) | Production-readiness audit with the status of every finding |
 
 ---
@@ -619,7 +622,7 @@ flowchart TD
 1. Fork the repository and create a feature branch.
 2. Follow the [design system](docs/design.md) for UI changes.
 3. Add a versioned migration in `db.js` for any schema changes (see [`docs/migrations.md`](docs/migrations.md)).
-   A migration that changes **data** follows the rules in that guide (own backup, self-check, tests, readiness report).
+   A migration that changes **data** follows the rules in that guide (own backup, self-check, tests, readiness report). The list currently ends at **v7**.
 4. Run `npm test` and the integration tests before opening a PR (see [`docs/testing.md`](docs/testing.md)).
 5. Commit with [conventional messages](https://www.conventionalcommits.org/).
 6. Open a Pull Request improvements welcome!

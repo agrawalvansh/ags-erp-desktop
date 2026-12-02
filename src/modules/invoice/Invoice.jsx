@@ -29,6 +29,7 @@ import {
   sortProducts
 } from '../../utils/productUtils';
 import SelectDropdown from '../../components/SelectDropdown';
+import { quickSaleLinesToInvoiceItems, resolveLinesForSave } from '../../utils/quickSaleToInvoice';
 // A-01: single source of truth for invoice money maths (shared with the backend)
 import { calcInvoiceTotals, lineAmount, formatAmount } from '../../../shared/invoiceTotals';
 import DateInput from '../../components/DateInput';
@@ -389,6 +390,8 @@ const Invoice = () => {
   const [mobileNo, setMobileNo] = useState('');
   const [address, setAddress] = useState('');
   const [remark, setRemark] = useState('');
+  // 2.8.0 "Convert Quick Sale to Invoice": the quick sale whose lines were copied here (deleted by the backend when this invoice is saved)
+  const [sourceQsId, setSourceQsId] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(getLocalDateString());
   const [customInvoiceNo, setCustomInvoiceNo] = useState('');
   const [formErrors, setFormErrors] = useState({});
@@ -456,7 +459,8 @@ const Invoice = () => {
   const isDirty = useMemo(() => {
     // New invoice with items is always dirty until saved
     if (isNewInvoice) {
-      return customerId && invoiceItems.length > 0;
+      // copied quick-sale lines count as unsaved work even before the customer is chosen (the leave-page warning protects them)
+      return Boolean((customerId || sourceQsId) && invoiceItems.length > 0);
     }
 
     // Existing invoice - compare with original data
@@ -484,7 +488,7 @@ const Invoice = () => {
     }
 
     return false;
-  }, [isNewInvoice, customerId, invoiceItems, originalInvoiceData, remark, invoiceDate, packing, freight, riksha, paymentDueDays, invoiceTime, isPrivateNote]);
+  }, [isNewInvoice, customerId, sourceQsId, invoiceItems, originalInvoiceData, remark, invoiceDate, packing, freight, riksha, paymentDueDays, invoiceTime, isPrivateNote]);
 
   // Backward compatibility - keep hasUnsavedChanges for navigation blocker
   const hasUnsavedChanges = useCallback(() => {
@@ -518,6 +522,7 @@ const Invoice = () => {
     setMobileNo('');
     setAddress('');
     setRemark('');
+    setSourceQsId('');
     setInvoiceDate(getLocalDateString());
     setFormErrors({});
     setIsEditing(false);
@@ -569,6 +574,35 @@ const Invoice = () => {
       resetInvoiceState();
     }
   }, [invoiceNo, location.pathname, resetInvoiceState]);
+
+  // 2.8.0 "Convert Quick Sale to Invoice": the Quick Sale page navigates here with { fromQuickSale: { qsId } }. The lines (and the remark /
+  // private-note flag) are copied; the customer stays EMPTY so the user picks or adds one with the normal flow. This effect must stay
+  // declared AFTER the reset effect above (that one clears the items synchronously) and it only sets state, so running twice (StrictMode)
+  // is harmless. The navigation state is cleared only AFTER the data is set (clearing earlier would cancel the fetch).
+  const fromQsId = !invoiceNo ? location.state?.fromQuickSale?.qsId : undefined;
+  useEffect(() => {
+    if (!fromQsId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const qs = await window.api.invoke('quickSales:get', fromQsId);
+        if (cancelled) return;
+        if (!qs || qs.error || qs.success === false) {
+          toast.error('That quick sale was not found — nothing was copied.');
+        } else {
+          setInvoiceItems(quickSaleLinesToInvoiceItems(qs));
+          setRemark(qs.remark || '');
+          setIsPrivateNote(qs.is_private_note === 1);
+          setSourceQsId(qs.qs_id);
+        }
+        navigate(location.pathname, { replace: true, state: {} });
+      } catch (err) {
+        console.error('Error copying the quick sale:', err);
+        if (!cancelled) toast.error('Could not copy the quick sale.');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [fromQsId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Scroll to top when opening an invoice (e.g. from account page)
   useEffect(() => {
@@ -1145,6 +1179,10 @@ const Invoice = () => {
     const currentTime = new Date().toTimeString().slice(0, 5);
     setInvoiceTime(currentTime);
     const { grandTotal } = calculateGrandTotal();
+    // Lines copied from a quick sale: hand-typed items are not in the Price List yet — the backend adds them (new_product) inside the
+    // same transaction and deletes the quick sale; an existing product is matched and never changed. Normal invoices are untouched.
+    const fromQs = !currentInvoiceId && sourceQsId ? sourceQsId : '';
+    const resolvedLines = fromQs ? resolveLinesForSave(invoiceItems, products) : null;
     const payload = {
       customer_id: customerId,
       invoice_date: invoiceDate,
@@ -1153,7 +1191,7 @@ const Invoice = () => {
       freight: parseFloat(freight || 0),
       riksha: parseFloat(riksha || 0),
       grand_total: grandTotal,
-      items: invoiceItems.map(i => ({
+      items: resolvedLines || invoiceItems.map(i => ({
         product_code: i.code || i.product_code,
         quantity: parseFloat(i.quantity),
         selling_price: parseFloat(i.sellingPrice)
@@ -1163,6 +1201,8 @@ const Invoice = () => {
       is_private_note: isPrivateNote ? 1 : 0,
       payment_due_days: paymentDueDays
     };
+
+    if (fromQs) payload.source_qs_id = fromQs;
 
     // Only include initial payment fields on CREATE (not update)
     if (!currentInvoiceId) {
@@ -1191,10 +1231,20 @@ const Invoice = () => {
         setCustomInvoiceNo(data.invoice_id);
       }
 
+      if (fromQs) {
+        // the saved lines may now use another product code (an existing product was matched): keep the screen = the database
+        setInvoiceItems((prev) => prev.map((it, idx) => (resolvedLines[idx] ? { ...it, code: resolvedLines[idx].product_code, product_code: resolvedLines[idx].product_code } : it)));
+        setSourceQsId('');
+        if (data.products_created > 0) {
+          try { setProducts(await window.api.getProducts()); } catch (e) { console.error('Could not refresh the Price List:', e); }
+        }
+      }
+
       // Refresh payment/status state from the database (critical after create)
       await loadInvoice(savedInvoiceId);
 
       toast.success(`Invoice saved successfully (ID: ${savedInvoiceId})`);
+      if (fromQs && data.qs_deleted) toast.success(`Quick sale ${fromQs} was converted to this invoice and deleted`);
 
       setIsNewInvoice(false);
       setIsSaved(true);
@@ -1660,6 +1710,14 @@ const Invoice = () => {
             </div>
           </div>
         </div>
+
+        {/* Items copied from a quick sale: the customer is not copied */}
+        {sourceQsId && isNewInvoice && (
+          <div role="status" className="mx-4 sm:mx-8 mt-4 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-sm text-[#1E3A8A] print:hidden">
+            Items copied from <strong>{sourceQsId}</strong>. Select an existing customer or add a new one to continue — the customer details were not copied.
+            {' '}{sourceQsId} is deleted when this invoice is saved.
+          </div>
+        )}
 
         {/* Customer Details Section */}
         <section className="px-4 sm:px-8 py-6 print:py-3">

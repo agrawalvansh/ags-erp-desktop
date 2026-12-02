@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Printer, Plus, Trash2, Save, Edit, AlertTriangle, CircleX, Calculator } from 'lucide-react';
+import { Printer, Plus, Trash2, Save, Edit, AlertTriangle, CircleX, Calculator, FileText } from 'lucide-react';
 import { generateQuickSalePDF } from './generateQuickSalePDF';
 import { useParams, useNavigate, useLocation, useBlocker } from 'react-router-dom';
 import { Search } from 'lucide-react';
@@ -339,6 +339,11 @@ const CreateQuickSale = () => {
     const [isNewSale, setIsNewSale] = useState(true);
     const [remark, setRemark] = useState('');
 
+    // Optional customer details (2.8.0) — stored with the quick sale, printed on the left of the PDF when filled
+    const [customerName, setCustomerName] = useState('');
+    const [customerMobile, setCustomerMobile] = useState('');
+    const [customerAddress, setCustomerAddress] = useState('');
+
     // Time field state
     const [saleTime, setSaleTime] = useState(new Date().toTimeString().slice(0, 5));
 
@@ -353,12 +358,20 @@ const CreateQuickSale = () => {
     const [isDeletePending, setIsDeletePending] = useState(false);
     const deleteModalRef = useRef(null);
 
+    // "Convert to Invoice" confirm popup (2.8.0)
+    const [showConvertModal, setShowConvertModal] = useState(false);
+    const convertModalRef = useRef(null);
+
     // Dirty state detection
     const isDirty = useMemo(() => {
-        if (isNewSale) return invoiceItems.length > 0;
+        // a populated customer field counts as unsaved work too (new sale), so the leave-page guard reacts to it
+        if (isNewSale) return invoiceItems.length > 0 || !!(customerName.trim() || customerMobile.trim() || customerAddress.trim());
         if (!originalData) return false;
         if (saleDate !== originalData.qs_date) return true;
         if (remark !== (originalData.remark || '')) return true;
+        if (customerName.trim() !== (originalData.customer_name || '').trim()) return true;
+        if (customerMobile.trim() !== (originalData.customer_mobile || '').trim()) return true;
+        if (customerAddress.trim() !== (originalData.customer_address || '').trim()) return true;
         if (saleTime !== (originalData.qs_time || '')) return true;
         if ((isPrivateNote ? 1 : 0) !== (originalData.is_private_note || 0)) return true;
         if (invoiceItems.length !== originalData.items.length) return true;
@@ -371,7 +384,7 @@ const CreateQuickSale = () => {
             if (parseFloat(curr.sellingPrice) !== parseFloat(orig.selling_price)) return true;
         }
         return false;
-    }, [isNewSale, invoiceItems, originalData, saleDate, remark, saleTime, isPrivateNote]);
+    }, [isNewSale, invoiceItems, originalData, saleDate, remark, saleTime, isPrivateNote, customerName, customerMobile, customerAddress]);
 
     const hasUnsavedChanges = useCallback(() => isDirty, [isDirty]);
 
@@ -387,6 +400,7 @@ const CreateQuickSale = () => {
         setTotal(0);
         setSaleDate(getLocalDateString());
         setRemark('');
+        setCustomerName(''); setCustomerMobile(''); setCustomerAddress('');
         setSaleTime(new Date().toTimeString().slice(0, 5));
         setIsPrivateNote(false);
         setFormErrors({});
@@ -497,6 +511,9 @@ const CreateQuickSale = () => {
                 setCurrentQsId(qs.qs_id);
                 setSaleDate(qs.qs_date);
                 setRemark(qs.remark || '');
+                setCustomerName(qs.customer_name || '');
+                setCustomerMobile(qs.customer_mobile || '');
+                setCustomerAddress(qs.customer_address || '');
                 setSaleTime(qs.qs_time || '');
                 setIsPrivateNote(qs.is_private_note === 1);
                 setOriginalData(qs);
@@ -605,6 +622,9 @@ const CreateQuickSale = () => {
         const payload = {
             qs_date: saleDate,
             remark,
+            customer_name: customerName.trim(),
+            customer_mobile: customerMobile.trim(),
+            customer_address: customerAddress.trim(),
             qs_time: currentTime,
             is_private_note: isPrivateNote ? 1 : 0,
             items: invoiceItems.map(i => ({
@@ -673,13 +693,13 @@ const CreateQuickSale = () => {
             if ((e.ctrlKey || e.metaKey) && e.key === 's') {
                 e.preventDefault();
                 if (e.repeat) return;   // holding the keys down must not fire repeated saves
-                if (showForceNewModal || showDeleteModal) return;
+                if (showForceNewModal || showDeleteModal || showConvertModal) return;
                 handleSaveRef.current();
             }
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
-    }, [showForceNewModal, showDeleteModal]);
+    }, [showForceNewModal, showDeleteModal, showConvertModal]);
 
     // Global shortcut listeners (Ctrl+N → new, Ctrl+P → print)
     const handlePrintRef = useRef(null);
@@ -708,6 +728,17 @@ const CreateQuickSale = () => {
     useEffect(() => {
         if (showDeleteModal) deleteModalRef.current?.focus();
     }, [showDeleteModal]);
+    useEffect(() => {
+        if (showConvertModal) convertModalRef.current?.focus();
+    }, [showConvertModal]);
+
+    // Convert this SAVED, unchanged quick sale into an invoice: only the id travels; the Invoice page copies the lines (the customer is
+    // not copied) and the backend deletes the quick sale when that invoice is saved. Leaving the invoice unsaved keeps the quick sale.
+    const handleConvertToInvoice = () => {
+        if (!currentQsId) return;
+        setShowConvertModal(false);
+        navigate('/invoice', { state: { fromQuickSale: { qsId: currentQsId } } });
+    };
 
     // Delete entire quick sale
     const handleDeleteSale = async () => {
@@ -753,6 +784,9 @@ const CreateQuickSale = () => {
             roundOff: ro,
             grandTotal: gt,
             remark,
+            customerName,
+            customerMobile,
+            customerAddress,
             printMarathi,
             marathiNames: marathiNamesMap,
             isPrivateNote,
@@ -901,6 +935,33 @@ const CreateQuickSale = () => {
                     </div>
                 </div>
 
+                {/* Customer details (optional) — name / mobile / address; printed on the left of the PDF when filled */}
+                <section aria-label="Customer details (optional)" className="px-4 sm:px-6 py-3 border-b border-[#E2E8F0] print:py-2">
+                    <div className="flex flex-wrap gap-4 items-end">
+                        <div className="flex-1 min-w-[220px]">
+                            <label htmlFor="qs-customer-name" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Customer Name <span className="normal-case font-normal">(optional)</span></label>
+                            <input id="qs-customer-name" type="text" value={customerName} maxLength={100} autoComplete="off"
+                                onChange={(e) => setCustomerName(e.target.value)} placeholder="Walk-in customer"
+                                className="w-full text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-3 py-2 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent"
+                            />
+                        </div>
+                        <div className="w-44">
+                            <label htmlFor="qs-mobile-number" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Mobile Number</label>
+                            <input id="qs-mobile-number" type="text" inputMode="tel" value={customerMobile} maxLength={20} autoComplete="off"
+                                onChange={(e) => setCustomerMobile(e.target.value)}
+                                className="w-full text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-3 py-2 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent"
+                            />
+                        </div>
+                        <div className="flex-[2] min-w-[260px]">
+                            <label htmlFor="qs-address" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Address</label>
+                            <input id="qs-address" type="text" value={customerAddress} maxLength={300} autoComplete="off"
+                                onChange={(e) => setCustomerAddress(e.target.value)}
+                                className="w-full text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-3 py-2 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent"
+                            />
+                        </div>
+                    </div>
+                </section>
+
                 {/* Fast Entry Console (Add Item Form) */}
                 <div className="p-4 sm:p-6 print:hidden">
                     <AddItemForm
@@ -1037,14 +1098,23 @@ const CreateQuickSale = () => {
                                     Save & Confirm
                                 </button>
                             ) : (currentQsId || !isNewSale) && (
-                                <button
-                                    onClick={handlePrint}
-                                    disabled={isTranslating}
-                                    className={`cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-semibold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2 ${isTranslating ? 'opacity-50' : ''}`}
-                                >
-                                    <Printer size={18} />
-                                    {isTranslating ? 'Translating...' : 'Print Quick Sale'}
-                                </button>
+                                <>
+                                    <button
+                                        onClick={() => setShowConvertModal(true)}
+                                        className="cursor-pointer px-8 py-3 bg-white border border-[#C3C6D7] text-[#004AC6] font-semibold text-xs uppercase rounded-xl hover:bg-[#F2F4F6] transition-all flex items-center gap-2"
+                                    >
+                                        <FileText size={18} />
+                                        Convert to Invoice
+                                    </button>
+                                    <button
+                                        onClick={handlePrint}
+                                        disabled={isTranslating}
+                                        className={`cursor-pointer px-8 py-3 bg-[#E6E8EA] text-[#191C1E] font-semibold text-xs uppercase rounded-xl hover:bg-[#E0E3E5] transition-all flex items-center gap-2 ${isTranslating ? 'opacity-50' : ''}`}
+                                    >
+                                        <Printer size={18} />
+                                        {isTranslating ? 'Translating...' : 'Print Quick Sale'}
+                                    </button>
+                                </>
                             )}
                         </div>
                     </div>
@@ -1082,6 +1152,45 @@ const CreateQuickSale = () => {
                             >
                                 {isDeletePending ? 'Deleting...' : 'Delete Quick Sale'}
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ─── Convert to Invoice confirmation (2.8.0) ─── */}
+            {showConvertModal && (
+                <div role="presentation"
+                    className="fixed inset-0 z-[100] flex items-center justify-center p-4 print:hidden outline-none"
+                    style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(255,255,255,0.7)' }}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setShowConvertModal(false); }}
+                    onClick={(e) => { if (e.target === e.currentTarget) setShowConvertModal(false); }}
+                >
+                    <div role="dialog" aria-modal="true" aria-labelledby="convert-sale-heading" tabIndex={-1} ref={convertModalRef} className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-[#C3C6D7]/30 p-8 outline-none">
+                        <div className="w-12 h-12 rounded-full bg-blue-100/60 flex items-center justify-center text-[#004AC6] mb-6 mx-auto">
+                            <FileText size={28} />
+                        </div>
+                        <h2 id="convert-sale-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3 text-center">
+                            Convert to Invoice?
+                        </h2>
+                        <p className="text-[#434655] leading-relaxed mb-3 text-center">
+                            The {invoiceItems.length} item{invoiceItems.length === 1 ? '' : 's'} of <span className="font-bold text-[#191C1E]">{currentQsId}</span> are copied to a new invoice (estimate).
+                        </p>
+                        <p className="text-[#434655] leading-relaxed mb-3 text-center">
+                            The customer name, mobile and address are <span className="font-bold text-[#191C1E]">not</span> copied — on the invoice you choose an existing customer or add a new one.
+                        </p>
+                        <p className="text-[#434655] leading-relaxed mb-8 text-center">
+                            <span className="font-bold text-[#191C1E]">{currentQsId}</span> is deleted automatically when the invoice is saved. If you leave the invoice without saving, it stays.
+                        </p>
+                        <div className="flex items-center gap-3">
+                            <button
+                                onClick={() => setShowConvertModal(false)}
+                                className="flex-1 px-6 py-3 bg-[#E6E8EA] text-[#191C1E] font-bold rounded-xl hover:bg-[#E0E3E5] transition-all text-sm cursor-pointer"
+                            >Cancel</button>
+                            <button
+                                onClick={handleConvertToInvoice}
+                                className="flex-1 px-6 py-3 text-white font-bold rounded-xl shadow-lg shadow-[#004AC6]/20 active:scale-95 transition-all text-sm cursor-pointer"
+                                style={{ background: 'linear-gradient(135deg, #004AC6 0%, #2563EB 100%)' }}
+                            >Convert</button>
                         </div>
                     </div>
                 </div>

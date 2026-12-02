@@ -1,6 +1,6 @@
 # AGS ERP Desktop — the ONE backlog
 
-*Last updated: November 2026, at release 2.7.0. This file replaces the older requirements list, the pasted review prompts and the separate prod-plan documents. Everything that is still to be implemented lives here; what was done is in `docs/RELEASE_NOTES_2.7.0.md`, the status of every audit finding is in `docs/code_review_findings.md`.*
+*Last updated: December 2026, release 2.8.0 in progress (2.7.1 shipped). This file replaces the older requirements list, the pasted review prompts and the separate prod-plan documents. Everything that is still to be implemented lives here; what was done is in `docs/RELEASE_NOTES_2.7.0.md`, the status of every audit finding is in `docs/code_review_findings.md`.*
 
 **How to read it:** each table says what, why, who decides and a rough effort (S ≤ ½ day · M ≈ 1–3 days · L > 3 days). "Owner" = a decision or a real-world test only the shop owner can do.
 
@@ -19,17 +19,21 @@
 
 | # | Task | Effort | Why |
 |---|---|---|---|
+| N5 | ✔ **Quick Sale customer details** (optional name / mobile / address, stored, printed like the invoice's BILL TO) — **verified by the owner (CHG-037, 2026-12-01)**, see `docs/RELEASE_NOTES_2.8.0.md` | — | Owner request; done |
+| N6 | ✔ **Migrations v1–v6 removed from the code** (every DB is at v6; numbering continues at v7; a file older than v6 is refused with "open it with 2.7.1 first") | — | Owner request; verified (CHG-036, 2026-12-01) |
+| N7 | ✔ **Convert a Quick Sale into an Invoice** — built (CHG-038): lines copied, customer left blank, hand-typed items added to the Price List and the quick sale deleted when the invoice is saved | — | **Needs the owner's checks C1–C12** in `docs/changes.md` |
+| N8 | **Accounts list change** (customer / supplier account lists) | ? | **Not started — waiting for the owner's details** |
 | N1 | **Upgrade Electron** (37 is out of support) and `electron-builder` 24 → 26; `npm audit fix` for vite / react-router / tmp; re-test `better-sqlite3` ABI and the printing path | M | Audit B-01 (owner: "ship Electron 37 now, upgrade in the next release") |
 | N2 | **Backups (CHG-030):** keep the pre-migration backup (only the newest), add a weekly backup keeping 4 and a "Backup now / Open backup folder" action; startup `PRAGMA integrity_check` with a friendly recovery dialog | M | Audit C-01 — the shop's only copy of its data |
 | N3 | **Reminder scan rewrite (CHG-031):** compute "pending" from **linked payments**, per customer, skip manual rows; then reminders can be switched on safely | M | Audit A-09 — until then keep customer reminders off |
-| N4a | **2.7.1 printing fix — real test print:** install 2.7.1 and print once on the Brother (A5 and A4, invoice + quick sale + order); the app can only confirm that the job reached the Windows queue (`docs/RELEASE_NOTES_2.7.1.md`) | Owner | Code + tests done; no real paper test yet |
-| N4 | **Print job carries the paper size (CHG-023):** hand A5 / A4 to the printer driver; needs a **real test print** on the office printer | S + owner | Today the user chooses the paper in the dialog and loads the tray |
+| N4a | ✔ **Passed by the owner (2026-12-01)** — **2.7.1 printing fix — real test print:** install 2.7.1 and print once on the Brother (A5 and A4, invoice + quick sale + order); the app can only confirm that the job reached the Windows queue (`docs/RELEASE_NOTES_2.7.1.md`) | Owner | Done: real prints verified |
+| N4 | *Owner passed CHG-023 on 2026-12-01 with printing as it works now (paper chosen in the dialog, tray loaded). Still open as an idea:* **print job carries the paper size (CHG-023):** hand A5 / A4 to the printer driver; needs a **real test print** on the office printer | S + owner | Today the user chooses the paper in the dialog and loads the tray |
 
 ## 3. Features requested by the owner (not started)
 
 | # | Request | Effort | Notes |
 |---|---|---|---|
-| F1 | **GST:** GST number on customers / suppliers, GST rate per product, CGST / SGST / IGST on invoices (needed for tax compliance) | L | Needs a data-model design (schema migration v7+) and an owner decision on rounding |
+| F1 | **GST:** GST number on customers / suppliers, GST rate per product, CGST / SGST / IGST on invoices (needed for tax compliance) | L | Needs a data-model design (schema migration v8+) and an owner decision on rounding |
 | F2 | **Stock:** quantity on hand per product, decreasing on invoices / quick sales, increasing on supplier orders | L | Design first (negative stock? opening balance?) |
 | F3 | **Payment reminders per invoice** (switch on / off on a special invoice, and per account), and let the reminder-days box be cleared and retyped | M | Builds on N3 |
 | F4 | **Orders pages: "select customer / supplier" exactly like the Invoice page** — ideally one shared component for Invoice, Customer Order and Supplier Order | M | Also removes duplicated code (audit F-01) |

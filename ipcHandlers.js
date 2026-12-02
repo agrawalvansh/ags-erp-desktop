@@ -7,6 +7,7 @@
 // -------------------------------------------------------------------
 
 const { calcInvoiceTotals, validateInvoiceMoney, rateProblem, toMilli, computeInvoiceStatus } = require('./shared/invoiceTotals');
+const { cleanCustomerDetails } = require('./shared/customerDetails');
 
 // Orders (customer + supplier): never save a zero/negative/non-numeric quantity, rate or advance.
 // (Rates may carry up to 2 decimals — CHG-027; advances are whole rupees on the screens; quantity keeps up to 3 decimals.)
@@ -811,7 +812,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     const {
       customer_id, invoice_date, remark = '', packing = 0, freight = 0, riksha = 0,
       items, payment_amount = 0, payment_type = 'Cash', payment_date = null,
-      invoice_time = null, is_private_note = 0, payment_due_days = 0
+      invoice_time = null, is_private_note = 0, payment_due_days = 0,
+      source_qs_id = null   // 2.8.0 "Convert Quick Sale to Invoice": the quick sale this invoice was made from
     } = data
 
     if (!customer_id || !invoice_date || !Array.isArray(items) || items.length === 0) {
@@ -820,6 +822,14 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
     const moneyError = validateInvoiceMoney({ items, packing, freight, riksha })
     if (moneyError) return { error: moneyError }
+    // A line may bring the data of a product that does not exist yet (a hand-typed Quick Sale item): { name, size, packing_type }.
+    // It is only used when no product with that code exists — an existing product is NEVER changed by this (see createTxn).
+    for (let i = 0; i < items.length; i++) {
+      const np = items[i].new_product
+      if (np === undefined || np === null) continue
+      if (typeof np !== 'object' || typeof np.name !== 'string' || !np.name.trim()) return { error: `Item ${i + 1}: the new product needs a name` }
+    }
+    const sourceQs = typeof source_qs_id === 'string' && source_qs_id.trim() ? source_qs_id.trim() : null
     // A-01: backend is authoritative — lines kept to 3 decimals, rounded ONCE to a whole rupee
     const { grandTotal } = calcInvoiceTotals({ items, packing, freight, riksha })
 
@@ -841,6 +851,24 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
         invoice_id, customer_id, invoice_date, remark, packing, freight, riksha,
         grandTotal, invoice_time, is_private_note ? 1 : 0, payment_due_days
       )
+
+      // Missing products are created first (the line has a foreign key to products). An existing product is left exactly as it is
+      // (name, size, price, cost): only a soft-deleted one is brought back. Nothing here can overwrite the Price List.
+      let productsCreated = 0
+      for (const it of items) {
+        const np = it.new_product
+        if (!np) continue
+        const have = db.prepare('SELECT is_deleted FROM products WHERE code = ?').get(it.product_code)
+        if (!have) {
+          db.prepare(`INSERT INTO products (code, name, size, packing_type, cost_price, selling_price, is_deleted, updated_at)
+                      VALUES (?, ?, ?, ?, 0, ?, 0, ?)`)
+            .run(it.product_code, np.name.trim(), typeof np.size === 'string' ? np.size.trim() : '',
+              typeof np.packing_type === 'string' ? np.packing_type.trim() : '', it.selling_price, new Date().toISOString())
+          productsCreated++
+        } else if (have.is_deleted) {
+          db.prepare('UPDATE products SET is_deleted = 0 WHERE code = ?').run(it.product_code)
+        }
+      }
 
       for (const it of items) {
         insertItemStmt.run(invoice_id, it.product_code, it.quantity, it.selling_price)
@@ -867,13 +895,21 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
         )
       }
 
-      return invoice_id
+      // The quick sale this invoice was made from is deleted in the SAME transaction: if anything above fails it stays.
+      // A quick sale that no longer exists is not an error (the invoice is still created).
+      let qsDeleted = false
+      if (sourceQs) {
+        db.prepare('DELETE FROM quick_sale_items WHERE qs_id = ?').run(sourceQs)
+        qsDeleted = db.prepare('DELETE FROM quick_sales WHERE qs_id = ?').run(sourceQs).changes > 0
+      }
+
+      return { invoice_id, qsDeleted, productsCreated }
     })
 
-    const invoice_id = createTxn()
+    const { invoice_id, qsDeleted, productsCreated } = createTxn()
     // Recalculate status after creation (handles initial payment)
     recalculateInvoiceStatus(invoice_id)
-    return { success: true, invoice_id }
+    return { success: true, invoice_id, qs_deleted: qsDeleted, products_created: productsCreated }
   }));
 
 
@@ -1029,6 +1065,7 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   ipcMain.handle('quickSales:create', wrap((data) => {
     const { qs_date, remark = '', items, qs_time = null, is_private_note = 0 } = data;
     if (!qs_date || !Array.isArray(items) || items.length === 0) return { error: 'Missing required fields' };
+    const cust = cleanCustomerDetails(data);   // optional name / mobile / address (2.8.0): trimmed and length-capped here
 
     const moneyError = validateInvoiceMoney({ items }, { requireProduct: false });
     if (moneyError) return { error: moneyError };
@@ -1044,7 +1081,8 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       const num = seq.last_number;
       const qs_id = `QS-${num}`;
 
-      db.prepare('INSERT INTO quick_sales (qs_id, qs_date, total, remark, qs_time, is_private_note) VALUES (?, ?, ?, ?, ?, ?)').run(qs_id, qs_date, roundedTotal, remark, qs_time, is_private_note ? 1 : 0);
+      db.prepare('INSERT INTO quick_sales (qs_id, qs_date, total, remark, qs_time, is_private_note, customer_name, customer_mobile, customer_address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(qs_id, qs_date, roundedTotal, remark, qs_time, is_private_note ? 1 : 0, cust.customer_name, cust.customer_mobile, cust.customer_address);
 
       for (const it of items) {
         insertItemStmt.run(
@@ -1069,7 +1107,7 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   // List quick sales with basic totals
   ipcMain.handle('quickSales:getAll', wrap(() => {
     const rows = db.prepare(`
-      SELECT qs_id, qs_date, total, remark
+      SELECT qs_id, qs_date, total, remark, customer_name, customer_mobile, customer_address
       FROM quick_sales
       ORDER BY qs_date DESC, qs_id DESC
     `).all();
@@ -1093,14 +1131,17 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   ipcMain.handle('quickSales:update', wrap((data) => {
     const { qs_id, qs_date, remark = '', items, qs_time = null, is_private_note = 0 } = data;
     if (!qs_id || !qs_date || !Array.isArray(items) || items.length === 0) return { error: 'Missing required fields' };
+    const cust = cleanCustomerDetails(data, { keepMissing: true });   // a field that is not sent keeps its stored value
 
     const moneyError = validateInvoiceMoney({ items }, { requireProduct: false });
     if (moneyError) return { error: moneyError };
     const { grandTotal: roundedTotal } = calcInvoiceTotals({ items });
 
     const updateTxn = db.transaction(() => {
-      const res = db.prepare('UPDATE quick_sales SET qs_date = ?, total = ?, remark = ?, qs_time = ?, is_private_note = ? WHERE qs_id = ?')
-        .run(qs_date, roundedTotal, remark, qs_time, is_private_note ? 1 : 0, qs_id);
+      const res = db.prepare(`UPDATE quick_sales SET qs_date = ?, total = ?, remark = ?, qs_time = ?, is_private_note = ?,
+          customer_name = COALESCE(?, customer_name), customer_mobile = COALESCE(?, customer_mobile), customer_address = COALESCE(?, customer_address)
+        WHERE qs_id = ?`)
+        .run(qs_date, roundedTotal, remark, qs_time, is_private_note ? 1 : 0, cust.customer_name, cust.customer_mobile, cust.customer_address, qs_id);
 
       if (!res.changes) return 0;
 

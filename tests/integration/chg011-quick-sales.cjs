@@ -75,6 +75,41 @@ async function main() {
   // 10. payload total is ignored (backend decides)
   r = await create([line(1, 99)], { total: 12345, grand_total: 12345 }); assert.equal(total(r.qs_id), 99); ok('a total sent by the client is ignored');
 
+  // 11. optional customer name / mobile / address (2.8.0, DB migration v7)
+  const cust = (id) => db.prepare('SELECT customer_name n, customer_mobile m, customer_address a FROM quick_sales WHERE qs_id = ?').get(id);
+  r = await create([line(1, 10)]);
+  assert.deepEqual(cust(r.qs_id), { n: '', m: '', a: '' }); ok('a quick sale without customer details stores empty strings (nothing required)');
+
+  r = await create([line(1, 10)], { customer_name: '  Ram   Lal \n', customer_mobile: ' 98765 43210 ', customer_address: '  Shop 4,\nMain Road  ' });
+  assert.equal(r.success, true, JSON.stringify(r));
+  assert.deepEqual(cust(r.qs_id), { n: 'Ram Lal', m: '98765 43210', a: 'Shop 4, Main Road' });
+  ok('create: name / mobile / address are saved, trimmed, blanks collapsed, control characters removed');
+  const withId = r.qs_id;
+  const got11 = await call('quickSales:get', withId);
+  assert.equal(got11.customer_name, 'Ram Lal'); assert.equal(got11.customer_mobile, '98765 43210'); assert.equal(got11.customer_address, 'Shop 4, Main Road');
+  const listed = (await call('quickSales:getAll')).find((q) => q.qs_id === withId);
+  assert.equal(listed.customer_name, 'Ram Lal'); assert.equal(listed.customer_mobile, '98765 43210');
+  ok('get and getAll return the three fields');
+
+  r = await call('quickSales:update', { qs_id: withId, qs_date: '2026-11-02', items: [line(2, 10)], customer_name: 'Sita', customer_mobile: '', customer_address: 'New road' });
+  assert.equal(r.success, true); assert.deepEqual(cust(withId), { n: 'Sita', m: '', a: 'New road' });
+  ok('update: changes the fields; sending "" clears one');
+
+  r = await call('quickSales:update', { qs_id: withId, qs_date: '2026-11-02', items: [line(3, 10)] });
+  assert.equal(r.success, true); assert.deepEqual(cust(withId), { n: 'Sita', m: '', a: 'New road' }); assert.equal(total(withId), 30);
+  ok('update that does not send the fields (older caller) keeps the stored ones');
+
+  r = await create([line(1, 10)], { customer_name: 'N'.repeat(500), customer_mobile: '9'.repeat(60), customer_address: 'A'.repeat(900) });
+  const long = cust(r.qs_id); assert.equal(long.n.length, 100); assert.equal(long.m.length, 20); assert.equal(long.a.length, 300);
+  ok('over-long values are cut to 100 / 20 / 300 characters by the backend');
+
+  r = await create([line(1, 10)], { customer_name: { x: 1 }, customer_mobile: 12345, customer_address: null });
+  assert.deepEqual(cust(r.qs_id), { n: '', m: '', a: '' }); ok('non-text values are ignored (stored as empty)');
+
+  r = await create([line(1, 10)], { customer_name: "Robert'); DROP TABLE quick_sales;--" });
+  assert.equal(cust(r.qs_id).n, "Robert'); DROP TABLE quick_sales;--"); assert.ok(db.prepare('SELECT COUNT(*) c FROM quick_sales').get().c > 0);
+  ok('SQL-looking text is stored as plain text (parameters, no injection)');
+
   console.log(`\nAll ${passed} checks passed.`);
 }
 main().then(() => cleanup(0)).catch((e) => { console.error('\n✖ FAILED:', (e && e.stack) || e); cleanup(1); });

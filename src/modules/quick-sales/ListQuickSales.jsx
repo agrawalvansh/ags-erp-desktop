@@ -64,9 +64,13 @@ const ListQuickSales = () => {
 
     // Filter, sort, paginate
     const filteredSales = useMemo(() => {
+        // the search also finds a sale by the (optional) customer name / mobile / address typed on it
         let filtered = sales.filter(s =>
             (s.qs_id || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
-            (s.remark || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase())
+            (s.remark || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
+            (s.customer_name || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
+            (s.customer_mobile || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
+            (s.customer_address || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase())
         );
 
         // Date range filter
@@ -165,7 +169,7 @@ const ListQuickSales = () => {
                                 <input aria-label="Search quick sales"
                                     ref={searchInputRef}
                                     type="text"
-                                    placeholder="Search Quick Sales..."
+                                    placeholder="Search ID, note, name, mobile..."
                                     className="w-72 bg-white border border-[#C3C6D7]/20 rounded-lg py-2.5 pl-10 pr-10 text-sm focus:border-[#004AC6] focus:ring-4 focus:ring-[#004AC6]/5 transition-all outline-none"
                                     value={searchTerm}
                                     onChange={(e) => {

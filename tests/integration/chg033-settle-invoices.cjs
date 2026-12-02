@@ -30,7 +30,7 @@ async function main() {
     const statusCount = () => JSON.stringify(db.prepare('SELECT status, COUNT(*) c FROM invoices GROUP BY status ORDER BY status').all());
     // NOTE (CHG-034): migration v6 runs while db.js starts and has ALREADY settled these accounts on a real copy; the script then
     // finds nothing left to do. (The statuses the script itself changes are covered by the synthetic scenarios below.)
-    assert.ok(one('SELECT version v FROM schema_version WHERE id = 1').v >= 6); ok('migration v6 ran at start-up');
+    assert.ok(one('SELECT version v FROM schema_version WHERE id = 1').v >= 6); ok('the database is at schema v6 or newer after start-up');
     const before = statusCount(); const fp = untouchedFingerprint(db);
     const dry = settleInvoices(db, { accounts, apply: false });
     assert.equal(statusCount(), before); assert.equal(dry.applied, false);

@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { NotoSansDevanagariBase64 } from '../../assets/fonts/NotoSansDevanagari';
 import { formatAmount } from '../../../shared/invoiceTotals';
 import { formatDMY } from '../../utils/dateUtils';
-import { createPdfPaginator } from '../../utils/pdfLayout';
+import { createPdfPaginator, drawWrappedText, clipToWidth } from '../../utils/pdfLayout';
 
 // ─── Formatting helpers ───
 const formatIndian = (num) => {
@@ -41,9 +41,9 @@ function registerDevanagariFont(doc) {
 // ─── Paper layouts (millimetres; font sizes in points). A4 = the original values. A5 (148 mm wide) is the default
 // and has its own hard-coded values: smaller margins and fonts, narrower fixed columns (the Product column takes the rest).
 const LAYOUT = {
-  A4: { format: 'a4', margin: 14, title: 16, small: 8, body: 9, big: 11, pad: 2, headPad: 2.5, detailBlock: 62, totalsBlock: 72,
+  A4: { format: 'a4', margin: 14, title: 16, small: 8, caption: 10, body: 9, big: 11, pad: 2, headPad: 2.5, detailBlock: 62, totalsBlock: 72,
         cols: { sno: 8, size: 20, qty: 16, unit: 14, rate: 22, amount: 26 } },
-  A5: { format: 'a5', margin: 8, title: 14, small: 7, body: 8, big: 10, pad: 1.5, headPad: 2, detailBlock: 52, totalsBlock: 62,
+  A5: { format: 'a5', margin: 8, title: 14, small: 7, caption: 9, body: 8, big: 10, pad: 1.5, headPad: 2, detailBlock: 52, totalsBlock: 62,
         cols: { sno: 6, size: 15, qty: 13, unit: 10, rate: 17, amount: 20 } },
 };
 
@@ -56,7 +56,8 @@ export function generateQuickSalePDF(data) {
     qsId, saleDate, invoiceItems, total,
     roundOff, grandTotal, remark,
     printMarathi, marathiNames,
-    isPrivateNote
+    isPrivateNote,
+    customerName, customerMobile, customerAddress
   } = data;
 
   const paper = normalizePaper(data.paper); // 'A5' unless the user ticked "Print on A4 paper"
@@ -95,14 +96,46 @@ export function generateQuickSalePDF(data) {
 
   y += 10;
 
-  // ─── Sale details (right-aligned) ───
+  // ─── Customer (left, optional) | Sale details (right) — the same arrangement as the invoice ───
   const rightValX = pageWidth - margin;
   const rightLabelX = pageWidth - margin - L.detailBlock;
   let rightY = y;
 
+  // LEFT: BILL TO — only when the user typed at least one of name / mobile / address; otherwise nothing is drawn
+  // and the header is exactly what it was before these fields existed.
+  const custName = String(customerName || '').trim();
+  const custMobile = String(customerMobile || '').trim();
+  const custAddress = String(customerAddress || '').trim();
+  const leftColX = margin;
+  const leftMaxWidth = rightLabelX - leftColX - 5;
+  let leftY = y;
+  if (custName || custMobile || custAddress) {
+    setDefaultFont('bold');
+    doc.setFontSize(L.caption);   // same size and colour as "QS DETAILS" (both bigger and black since 2.8.0)
+    doc.setTextColor(...black);
+    doc.text('BILL TO', leftColX, leftY);
+    leftY += 4;
+
+    if (custName) {
+      setDefaultFont('bold');
+      doc.setFontSize(L.big);
+      doc.setTextColor(...black);
+      leftY = drawWrappedText(doc, custName, leftColX, leftY, leftMaxWidth, 4.5);
+    }
+
+    setDefaultFont('normal');
+    doc.setFontSize(L.body);
+    doc.setTextColor(...darkGray);
+    if (custAddress) leftY = drawWrappedText(doc, custAddress, leftColX, leftY, leftMaxWidth, 3.5);
+    if (custMobile) {
+      doc.text(clipToWidth(doc, `Mobile: ${custMobile}`, leftMaxWidth), leftColX, leftY);
+      leftY += 3.5;
+    }
+  }
+
   setDefaultFont('bold');
-  doc.setFontSize(L.small);
-  doc.setTextColor(...medGray);
+  doc.setFontSize(L.caption);
+  doc.setTextColor(...black);
   doc.text('QS DETAILS', rightValX, rightY, { align: 'right' });
   rightY += 5;
 
@@ -120,7 +153,7 @@ export function generateQuickSalePDF(data) {
   drawDetailRow('QS Number:', qsId);
   drawDetailRow('Date:', fmtDate(saleDate));
 
-  y = rightY + 4;
+  y = Math.max(leftY, rightY) + 4;
 
   // ─── ITEMS TABLE ───
   const tableColumns = [

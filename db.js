@@ -6,11 +6,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 const { app } = require('electron');
-const { recomputeAllInvoices } = require('./shared/invoiceTotals');
-const { roundAllMoneyToWhole } = require('./shared/wholeRupeeMigration');
 const { installLedgerGuards } = require('./shared/ledgerGuards');
-const { alignProdData } = require('./shared/prodAlignment');
-const { settleApprovedAccounts } = require('./shared/settleApproved');
 
 const userDataPath = app.getPath('userData');
 const dbPath = path.join(userDataPath, 'erp.db');
@@ -31,78 +27,40 @@ function safeAddColumn(db, table, column, definition) {
 
 // ─── Migrations ─────────────────────────────────────────────────────────────
 // Each entry: { version, description, up(db) }
-// Rules: sequential versions starting at 1, idempotent, never edit old ones.
+// Rules: sequential versions, idempotent, never edit old ones (docs/migrations.md).
+//
+// Migrations v1–v6 (2.6.x → 2.7.0 / 2.7.1) were REMOVED from the code in 2.8.0: every real database had already been
+// upgraded to v6, and a brand-new database gets the final table layout from the CREATE TABLE statements below.
+// The numbering simply goes on at v7 (every existing file already stores "version 6"). A file that is older than v6 is
+// refused at start-up (see olderThanSupported) — open it once with 2.7.1 first. Old code: git history (commit 8c2ce38, the 2.7.1 release).
+const FIRST_SUPPORTED_VERSION = 6;
 const MIGRATIONS = [
   {
-    version: 1,
-    description: 'Add selling_price to customer_order_items, cost_price to supplier_order_items',
+    version: 7,
+    description: 'Quick sales: optional customer name / mobile / address',
     up: (db) => {
-      safeAddColumn(db, 'customer_order_items', 'selling_price', 'REAL DEFAULT NULL');
-      safeAddColumn(db, 'supplier_order_items', 'cost_price', 'REAL DEFAULT NULL');
-    }
-  },
-  {
-    version: 2,
-    description: 'A-01: recompute invoices.grand_total / maal_amount (whole-rupee rounding)',
-    up: (db) => recomputeInvoiceTotalsMigration(db, 'v2'),
-  },
-  {
-    // v2 already ran on some databases with the first (2-decimal line) version of the rule.
-    // v3 re-applies the final rule: lines to 3 decimals, ONE rounding at the end. Idempotent.
-    version: 3,
-    description: 'A-01: re-apply invoice total policy (3-decimal lines, round once at the end)',
-    up: (db) => recomputeInvoiceTotalsMigration(db, 'v3'),
-  },
-  {
-    // CHG-003: round the customer-side AMOUNTS (invoice totals, ledger Maal, payments, quick-sale totals) to whole
-    // rupees and re-sync ledger/status/notifications. CHG-028 (before the first PROD run): rates, line items and
-    // the charges of existing documents are NOT rounded any more (see shared/wholeRupeeMigration.js).
-    version: 4,
-    description: 'CHG-003: round customer-side money amounts to whole rupees',
-    up: (db) => {
-      backupBeforeMigration(db, 'v4');
-      const r = roundAllMoneyToWhole(db);
-      console.log(`[DB] v4: ${r.total} amount(s) rounded`, JSON.stringify(r.perColumn), `| invoices re-synced: ${r.invoicesTouched.length}, status changes: ${r.statusChanges.length}`);
-    }
-  },
-  {
-    // CHG-029: bring data written by older app versions in line — invoice statuses (raised to what the linked payments
-    // say, never lowered), notification amounts, document counters, the empty legacy tables (shared/prodAlignment.js).
-    version: 5,
-    description: 'CHG-029: align PROD data (invoice statuses, notification amounts, document counters, legacy tables)',
-    up: (db) => {
-      backupBeforeMigration(db, 'v5');
-      const r = alignProdData(db);
-      console.log(`[DB] v5: ${r.statusChanges.length} invoice status(es) raised, ${r.notificationsFixed} notification amount(s) fixed, counters raised: ${JSON.stringify(r.sequencesRaised)}, tables dropped: ${r.tablesDropped.join(', ') || 'none'}${r.tablesKept.length ? `, KEPT (not empty): ${r.tablesKept.join(', ')}` : ''}`);
-    }
-  },
-  {
-    // CHG-034: the owner's 19 approved settled accounts (balance 0 / in credit): their still-unpaid invoices are marked
-    // PAID — status only, nothing else (shared/settleApproved.js; accounts are matched by a one-way fingerprint of
-    // id + name, so any other database is left untouched). Replaces the manual run of scripts/settle-invoices.cjs.
-    version: 6,
-    description: 'CHG-034: mark the unpaid invoices of the approved, settled accounts as paid (status only)',
-    up: (db) => {
-      backupBeforeMigration(db, 'v6');
-      const r = settleApprovedAccounts(db);
-      console.log(`[DB] v6: ${r.approvedFound} approved account(s) found, ${r.invoicesSet} invoice(s) set to paid, notifications cleared: ${r.notificationsCleared}${r.skipped.length ? `, SKIPPED: ${JSON.stringify(r.skipped)}` : ''}`);
+      safeAddColumn(db, 'quick_sales', 'customer_name', "TEXT DEFAULT ''");
+      safeAddColumn(db, 'quick_sales', 'customer_mobile', "TEXT DEFAULT ''");
+      safeAddColumn(db, 'quick_sales', 'customer_address', "TEXT DEFAULT ''");
     }
   },
 ];
 
-// Permanent safety copy next to erp.db (unlike .pre-migration, it is NOT deleted afterwards).
-// Skipped on an empty database.
-function backupBeforeMigration(db, tag) {
-  if (!db.prepare('SELECT 1 FROM invoices LIMIT 1').get() && !db.prepare('SELECT 1 FROM customer_jama_account LIMIT 1').get()) return;
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  fs.copyFileSync(db.name, `${db.name}.backup-${tag}-${stamp}`);
-}
-
-// Shared body of migrations v2/v3: backup, then recompute (see shared/invoiceTotals.js)
-function recomputeInvoiceTotalsMigration(db, tag) {
-  backupBeforeMigration(db, tag);
-  const changes = recomputeAllInvoices(db);
-  console.log(`[DB] ${tag}: ${changes.length} invoice total(s) recomputed`, changes.map(c => `${c.invoice_id}: ${c.from} -> ${c.to}`).join(', '));
+// A data file from before 2.7.0 (schema older than v6, or never versioned but holding data) can no longer be upgraded by
+// this version. Checked BEFORE anything is created or changed, so the refused file stays exactly as it was.
+function olderThanSupported(db) {
+  const hasTable = (t) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  let version = 0;
+  if (hasTable('schema_version')) {
+    const row = db.prepare('SELECT version FROM schema_version WHERE id = 1').get();
+    version = row ? row.version : 0;
+  }
+  if (version >= FIRST_SUPPORTED_VERSION) return null;
+  const hasData = ['invoices', 'customers', 'suppliers', 'products', 'customer_maal_account', 'quick_sales']
+    .some((t) => hasTable(t) && db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get());
+  if (version === 0 && !hasData) return null;   // a brand-new, empty file
+  return `This data file is from an older version of the app (database version ${version}, expected ${FIRST_SUPPORTED_VERSION} or newer).\n\n`
+    + 'Open it once with version 2.7.1 first, then use this version. Nothing in the file was changed.';
 }
 
 // ─── Expected Schema ────────────────────────────────────────────────────────
@@ -124,7 +82,7 @@ const EXPECTED_SCHEMA = {
   customer_jama_account: ['id', 'customer_id', 'jama_date', 'jama_txn_type', 'jama_amount', 'jama_remark', 'linked_invoice_id'],
   supplier_maal_account: ['id', 'supplier_id', 'maal_date', 'maal_invoice_no', 'maal_amount', 'maal_remark'],
   supplier_jama_account: ['id', 'supplier_id', 'jama_date', 'jama_txn_type', 'jama_amount', 'jama_remark'],
-  quick_sales: ['qs_id', 'qs_date', 'total', 'remark', 'qs_time', 'is_private_note'],
+  quick_sales: ['qs_id', 'qs_date', 'total', 'remark', 'qs_time', 'is_private_note', 'customer_name', 'customer_mobile', 'customer_address'],
   quick_sale_items: ['id', 'qs_id', 'product_code', 'product_name', 'product_size', 'packing_type', 'quantity', 'selling_price', 'is_temporary'],
   notifications: ['id', 'type', 'account_id', 'account_name', 'invoice_no', 'invoice_date', 'pending_amount', 'message', 'is_read', 'created_at', 'reminder_key'],
   app_state: ['key', 'value'],
@@ -165,6 +123,9 @@ function validateSchema(db, expectedSchema) {
 let dbError = null;
 
 try {
+  const tooOld = olderThanSupported(db);
+  if (tooOld) throw new Error(tooOld);
+
   // ─── 1. Master Data ────────────────────────────────────────
 
   db.prepare(`
@@ -260,6 +221,7 @@ try {
       quantity       INTEGER NOT NULL,
       item_remark    TEXT    DEFAULT '',
       is_temporary   INTEGER DEFAULT 0,
+      selling_price  REAL    DEFAULT NULL,
       FOREIGN KEY(order_id) REFERENCES customer_orders(order_id)
     )
   `).run();
@@ -288,6 +250,7 @@ try {
       quantity       INTEGER NOT NULL,
       item_remark    TEXT    DEFAULT '',
       is_temporary   INTEGER DEFAULT 0,
+      cost_price     REAL    DEFAULT NULL,
       FOREIGN KEY(order_id) REFERENCES supplier_orders(order_id)
     )
   `).run();
@@ -354,7 +317,10 @@ try {
       total           REAL    DEFAULT 0.0,
       remark          TEXT,
       qs_time         TEXT    DEFAULT NULL,
-      is_private_note INTEGER DEFAULT 0
+      is_private_note INTEGER DEFAULT 0,
+      customer_name   TEXT    DEFAULT '',
+      customer_mobile TEXT    DEFAULT '',
+      customer_address TEXT   DEFAULT ''
     )
   `).run();
 
@@ -461,9 +427,12 @@ try {
 
   let currentDbVersion = db.prepare('SELECT version FROM schema_version WHERE id = 1').get().version;
 
-  // Safety: if schema says migrations ran but columns are actually missing, reset version
-  // so migrations re-run. Handles edge cases like DB copy/sync with stale schema_version.
-  if (currentDbVersion > 0) {
+  // Safety: if the file CLAIMS to be up to date (stored version = the newest migration) but columns are actually missing,
+  // reset the version so the migrations run again. Handles edge cases like a DB copy/sync with a stale schema_version.
+  // A file that is merely BEHIND (e.g. version 6 while v7 is new) is not reset: it just runs its pending migrations, so an
+  // older migration — in future perhaps a data migration — is never replayed only because a new column does not exist yet.
+  const latestVersion = MIGRATIONS[MIGRATIONS.length - 1].version;
+  if (currentDbVersion >= latestVersion) {
     const preErrors = validateSchema(db, EXPECTED_SCHEMA);
     if (preErrors.length > 0) {
       console.log(`[DB] Schema version is ${currentDbVersion} but ${preErrors.length} column(s) missing — resetting to 0`);

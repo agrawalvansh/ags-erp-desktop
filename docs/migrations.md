@@ -56,8 +56,8 @@ CREATE TABLE IF NOT EXISTS schema_version (
 Single-row table. The `CHECK (id = 1)` constraint ensures only one row ever exists. The `version` column tracks which migrations have already been applied.
 
 - `version = 0` → fresh DB, no migrations run yet
-- `version = 1` → baseline migrations applied
-- `version = N` → all migrations up to vN have been applied
+- `version = N` → all migrations up to vN have been applied (**the current code ends at v7**; v1–v6 were removed in 2.8.0, see *Migration history*)
+- a file whose version is 1–5 (or 0 with data in it) is **refused** at start-up — it must be opened with 2.7.1 first
 
 ### 2. `MIGRATIONS` Array
 
@@ -65,7 +65,7 @@ A JavaScript array at the top of `db.js`. Each entry is an object:
 
 ```js
 {
-  version: 1,                    // Must be sequential (1, 2, 3, ...)
+  version: 8,                    // Must be sequential: the next one after the last (currently v7)
   description: 'What this does', // Human-readable, logged to console
   up: (db) => {                  // The migration function
     // Use safeAddColumn() for ALTER TABLE operations
@@ -75,7 +75,7 @@ A JavaScript array at the top of `db.js`. Each entry is an object:
 ```
 
 **Rules:**
-- Versions must be **sequential integers** starting from 1
+- Versions must be **sequential integers** that are never reused (the list now starts at 7: v1–v6 ran everywhere and were deleted)
 - Each migration must be **idempotent** — running it twice must not break anything
 - Use `safeAddColumn()` for adding columns (it silently skips if column already exists)
 - Never remove or edit an existing migration — only add new ones at the end
@@ -154,7 +154,7 @@ const MIGRATIONS = [
   // ... existing migrations ...
 
   {
-    version: 2,  // ← next sequential number
+    version: 8,  // ← next sequential number (v7 is the last one in db.js)
     description: 'Add discount column to invoices',
     up: (db) => {
       safeAddColumn(db, 'invoices', 'discount', 'REAL DEFAULT 0.0')
@@ -173,14 +173,14 @@ const EXPECTED_SCHEMA = {
 }
 ```
 
-**Step 3:** If you're adding a **new table**, also add the `CREATE TABLE IF NOT EXISTS` statement in the table creation section (before migrations) AND add the table to `EXPECTED_SCHEMA`.
+**Step 3:** Put the **same column into the `CREATE TABLE`** of that table too (a brand-new database no longer replays old migrations, so its table must already have the final layout; `safeAddColumn` then simply skips). If you're adding a **new table**, add its `CREATE TABLE IF NOT EXISTS` statement in the table creation section (before migrations) AND add the table to `EXPECTED_SCHEMA`.
 
 **Step 4:** Test:
 - Fresh install (delete `erp.db`) → should create everything
 - Upgrade (keep old `erp.db`) → should add missing columns
 - Re-run (same version) → should do nothing (idempotent)
 
-That's it. Two changes: one in `MIGRATIONS`, one in `EXPECTED_SCHEMA`.
+That's it. Three places: `MIGRATIONS`, `EXPECTED_SCHEMA`, and the `CREATE TABLE`. Add a check to `tests/integration/chg035-v7-startup.cjs` (a copy of the previous version with the column dropped must upgrade, a fresh file must have it).
 
 ---
 
@@ -289,39 +289,33 @@ This gives you **exactly** what's wrong so you can fix it in the next build.
 
 ---
 
-## Data migrations shipped in 2.7.0 (v2 → v6) — and how to verify them
+## Migration history — v1 to v6 were removed from the code in 2.8.0
 
-Until 2.6.x the migrations only added columns. **2.7.0 also migrates DATA** (invoice totals, payments, statuses). They run **automatically, once, at the first start of the new version**, in order, each in **its own transaction**. Before every version the app copies the database next to itself as `erp.db.backup-vN-<UTC time>` (`…-v2-` is the untouched original, `…-v3-` the state after v2, and so on). If a version throws, that version is rolled back, the app shows an error dialog with the backup path, and the next start resumes from it. The data logic lives in `shared/` (plain CommonJS, unit- and integration-tested), `db.js` only calls it.
+Until 2.6.x the migrations only added columns. **2.7.0 also migrated DATA** (invoice totals, payments, statuses). Every real database has been through them: the shop's live file was upgraded by 2.7.x and stores **`schema_version` = 6**. In **2.8.0 the code of v1–v6 was deleted** (they had run everywhere; the data logic in `shared/` and its tests went with them). The numbering simply **continues at v7** — it is not restarted, because every existing file already says "version 6".
 
-| Version | Purpose | Code | Changes | Never touches |
-|---|---|---|---|---|
-| v1 | optional columns on order items | `db.js` | nothing on a database that already has them | — |
-| v2 | recompute every invoice **total** with the agreed rule and copy it to the invoice's own ledger row | `shared/invoiceTotals.js` (`recomputeAllInvoices`) | `invoices.grand_total`, the invoice's own `customer_maal_account.maal_amount`, `invoices.status` (only when the total changed) | invoice lines, rates, charges, payments, other customers' ledger rows |
-| v3 | the same rule once more (databases that once ran an earlier v2) | same | nothing on a database that ran the final v2 | — |
-| v4 | whole rupees for **amounts owed / paid** | `shared/wholeRupeeMigration.js` | `invoices.grand_total`, `customer_maal_account.maal_amount`, `customer_jama_account.jama_amount`, `quick_sales.total`; then ledger = invoice total, status and notification amounts of the touched invoices | **rates, line items, packing / freight / riksha, products, supplier tables** |
-| v5 | bring data of older versions in line | `shared/prodAlignment.js` | invoice **status raised** to what the linked payments say, notification amounts, document counters (raised only), the four **empty** legacy `reusable_*_numbers` tables dropped | money, anything else |
-| v6 | settle the owner-approved accounts | `shared/settleApproved.js` → `shared/settleInvoices.js` | `invoices.status` → `paid` for the unpaid invoices of approved accounts whose balance is ₹0 / in credit | everything except that status |
+| Version | What it did | Shipped in |
+|---|---|---|
+| v1 | `customer_order_items.selling_price`, `supplier_order_items.cost_price` (these two columns are now part of the `CREATE TABLE`s) | 2.6.x |
+| v2 / v3 | recompute every invoice total (3-decimal lines, ONE half-up rounding) and copy it to the invoice's own ledger row | 2.7.0 |
+| v4 | whole rupees for amounts owed / paid (invoice totals, ledger, payments, quick-sale totals) | 2.7.0 |
+| v5 | align data of older versions (invoice status raised to what the linked payments say, notification amounts, document counters, empty legacy tables) | 2.7.0 |
+| v6 | settle the owner-approved accounts (status only) | 2.7.0 |
+| **v7** | `quick_sales.customer_name`, `customer_mobile`, `customer_address` (optional customer details of a Quick Sale) | **2.8.0** |
 
-**The rules, exactly**
-* **Invoice total (v2).** Σ (quantity × rate, kept to 3 decimals) + packing + freight + riksha, **rounded once** (half-up) to a whole rupee. An invoice already paid in full keeps its stored amount (only floating-point noise is cleaned). The ledger row is found by **invoice number AND customer** — a manual entry of another customer that merely has the same number is never touched.
-* **Whole rupees (v4).** Half-up rounding of the four columns above; **at most ₹0.50 per value**. Payments are rounded together with their invoices — otherwise an invoice rounded to ₹39,646 whose payment stays ₹39,645.75 would show 25 paise pending for ever. A post-check aborts and rolls back if any paise is left in these columns.
-* **Status (v5).** total = 0 → paid · linked payments ≥ total → paid · linked payments > 0 → partially paid · else awaiting. Only **linked** payments count. It **only raises** a status (a stored `paid` or `overdue` stays; `overdue` is never created by a migration). Document counters (`document_sequences`) are raised to the highest existing number, never lowered. A legacy table is dropped only if it is empty. `migration_history` is kept (rollback to 2.6.x).
-* **Settle (v6).** Accounts are stored as one-way fingerprints of *customer id + name* (`sha256`, name trimmed / spaces collapsed / lower case) — **no names in the source**; a database in which that id carries another name is left alone. An approved account that owes money when the migration runs is skipped and logged. The migration compares ledger, payments, invoices (except status), invoice lines and customers before and after and **rolls back** on any difference. "Paid" is a stored label, not a lock: changing a payment of such an invoice, or editing it, makes the app recalculate the status from the **linked** payments.
+**Where the old code is:** git history — the last commit that still contains v1–v6 and their tests is commit `8c2ce38` ("v2.7.1 follow-up", the 2.7.1 release; `git tag v2.7.1 8c2ce38` makes it easy to find) (`git log --oneline -- shared/prodAlignment.js`; `git show <commit>:db.js`). `docs/changes.md` (local) and `docs/RELEASE_NOTES_2.7.0.md` describe the rules and the verification of that upgrade.
 
-**Proven on a real shop copy (397 invoices, schema v1 → v6):** 237 invoice totals and 49 payments changed, **none by more than ₹0.50**; 121 invoices changed status, **0 downgrades**; no row of any data table added or lost; customers, suppliers, products, invoice lines, quick sales and their lines, supplier ledger, orders, users and counters **identical**; the ledger equals the invoice total for every invoice; only an invoice's own ledger row changed. Re-running a version changes nothing.
+**A data file older than v6 is refused.** `db.js` checks the stored version **before it creates or changes anything** (`olderThanSupported`): version 1–5, or version 0 that already holds data, stops the app with *"This data file is from an older version … Open it once with version 2.7.1 first, then use this version. Nothing in the file was changed."* — the file stays byte-for-byte as it was. A brand-new empty file (version 0, no data) is a normal first start. **To upgrade an old file:** install 2.7.1, start it once on that file (v2–v6 run, with their `erp.db.backup-vN-<time>` copies), then install this version.
 
-**Also happening at the first start (not migrations — existing behaviour of the app):** quick sales older than 30 days are deleted (daily job) · products without a Marathi name get one through the internet (only the two Marathi columns change; offline it does nothing) · reminder / overdue scans run but do nothing while no customer has reminders on · the two ledger-guard triggers of `shared/ledgerGuards.js` are **dropped and re-created at every start** (edit the definition there and every database picks it up) · `app_state.last_app_version` is set.
+**Also happening at every start (not migrations — existing behaviour of the app):** quick sales older than 30 days are deleted (daily job) · products without a Marathi name get one through the internet (only the two Marathi columns change; offline it does nothing) · reminder / overdue scans run but do nothing while no customer has reminders on · the two ledger-guard triggers of `shared/ledgerGuards.js` are **dropped and re-created at every start** (edit the definition there and every database picks it up) · `app_state.last_app_version` is set.
 
-**Verifying an upgrade yourself (about 15 minutes; always on COPIES)**
+**Verifying an upgrade yourself (about 10 minutes; always on COPIES)**
 1. Close the app. Copy `erp.db` to `before.db` (keep it) and to `check.db`.
-2. `$env:DB_PATH="C:\path\check.db"; npm run report:prod-readiness` — a few ATTENTION lines are normal, 0 FAIL.
-3. Start the new version once. **If an error dialog appears: stop, copy its text, restore `before.db` over `erp.db`.** The terminal of `npm run dev` prints `[DB] v2:` … `[DB] v6:` lines (counts differ with your data).
-4. Close the app, copy `erp.db` to `after.db`, then `$env:DB_PATH="C:\path\after.db"; $env:COMPARE_DB="C:\path\before.db"; npm run report:prod-readiness` → **must print 0 FAIL**. It checks: no row added or lost · frozen data identical · only invoices' own ledger rows changed by ≤ ₹0.50 · invoice totals changed ≤ ₹0.50 · payments rounded, nothing re-linked · no invoice shown as less paid than its linked payments · notification amounts · counters · ledger = invoice total. Add `$env:EXPECT_MIGRATED="1"` to treat "not yet migrated" states as FAIL.
-   **Expected exception when the real app was started:** its daily job deletes quick sales older than 30 days (existing behaviour, not a migration), so on a database with old quick sales the report shows **two FAIL lines about `quick_sales` / `quick_sale_items`** (fewer rows than the source). That is fine **only if** every removed quick sale is older than 30 days and the remaining ones are unchanged — the packaged-app rehearsal of 2.7.0 removed 25 of 50 (newest removed: 32 days old) and changed none of the rest. Any other FAIL line is a stop.
-5. Spot-check a handful of accounts and invoices against the report; accounts that became settled after the approved list are listed by the report ("candidates for the manual paid overwrite") — settle them with `npm run settle:invoices` (dry run by default, `APPLY=1` to write, `CONFIRM_LIVE=YES` for the app's own file).
-6. **Rollback:** close the app and copy `before.db` (or `erp.db.backup-v2-<time>`, identical) back over `erp.db`.
+2. `$env:DB_PATH="C:\path\check.db"; npm run report:prod-readiness` — a few ATTENTION lines are normal, 0 FAIL. (The report is read-only and works on any database.)
+3. Start the new version once. **If an error dialog appears: stop, copy its text, restore `before.db` over `erp.db`.** The terminal of `npm run dev` prints `[DB] Running 1 pending migration(s) from v6...` and `[DB] ✓ Migration v7`.
+4. Close the app, copy `erp.db` to `after.db`, then `$env:DB_PATH="C:\path\after.db"; $env:COMPARE_DB="C:\path\before.db"; npm run report:prod-readiness` → **must print 0 FAIL**. (Expected exception when the real app was started: its daily job deletes quick sales older than 30 days, so the report may show two FAIL lines about `quick_sales` / `quick_sale_items` — fine only if every removed sale is older than 30 days.)
+5. **Rollback:** close the app and copy `before.db` back over `erp.db`.
 
-**Tests that guard each version:** `tests/integration/a01-invoice-totals.cjs`, `chg003-whole-rupee.cjs` (v2–v4 incl. the cross-customer number clash), `chg029-prod-alignment.cjs` (v5), `chg033-settle-invoices.cjs` and `chg034-settle-migration.cjs` (v6) — each also runs on a copy of a real database when `FIXTURE_DB` is set — plus `tests/unit/invoiceTotals.test.js`, `invoiceStatus.test.js`, `settleApproved.test.js`, `ledgerIdentityGuard.test.js`. Each safety rule (scope by customer, never lower a status, drop only empty tables, status only, id **and** name must match) was broken on purpose once to prove a test fails.
+**Tests that guard this:** `tests/integration/chg035-v7-startup.cjs` (`npm run test:integration:startup` — starts the real `db.js` in separate Electron processes: new file, second start, a v6 copy runs only v7 with no backup copy and no data lost, a file older than v6 is refused and left byte-identical, a v7 file missing a column heals), `tests/integration/chg011-quick-sales.cjs` (the new fields through the handlers), `tests/unit/quickSaleCustomer.test.js` (source guard: `MIGRATIONS` has only v7, the removed helpers are gone). Each rule was broken on purpose once to prove a test fails.
 
 ---
 
@@ -332,6 +326,10 @@ Until 2.6.x the migrations only added columns. **2.7.0 also migrates DATA** (inv
 1. Check the error dialog — it will list exactly which columns/tables are missing
 2. Make sure the `MIGRATIONS` array in `db.js` includes all needed ALTER TABLE changes
 3. Rebuild and re-install
+
+### "This data file is from an older version of the app"
+
+The file is from before 2.7.0 (schema older than v6) and this version no longer contains the old migrations. Nothing was changed. Install **2.7.1**, start it once on that file, then use this version (see *Migration history* above).
 
 ### "Migration vN failed: ..."
 
@@ -367,8 +365,8 @@ SELECT version FROM schema_version WHERE id = 1
 | File | Role |
 |---|---|
 | `db.js` | Schema creation, migration runner, validation, exports `db` + `dbError` |
-| `shared/*.js` | The data logic of the migrations (`invoiceTotals`, `wholeRupeeMigration`, `prodAlignment`, `settleInvoices`, `settleApproved`) and the DB guard triggers (`ledgerGuards`) |
-| `scripts/prod-readiness-report.cjs`, `scripts/settle-invoices.cjs` | Read-only report to judge a migration; one-off settle script (dry run by default) |
+| `shared/*.js` | Business rules shared by the app and the tools (`invoiceTotals`, `customerDetails`, `settleInvoices`) and the DB guard triggers (`ledgerGuards`) |
+| `scripts/prod-readiness-report.cjs`, `scripts/settle-invoices.cjs` | Read-only report to judge a database / an upgrade; one-off settle script (dry run by default) |
 | `main.cjs` | Checks `db.dbError` on startup, shows error dialog if non-null |
 | `docs/migrations.md` | This file — reference guide |
 
@@ -379,8 +377,8 @@ SELECT version FROM schema_version WHERE id = 1
 1. **Never edit an existing migration** — only add new ones at the end
 2. **Always update `EXPECTED_SCHEMA`** when adding columns or tables
 3. **Always use `safeAddColumn()`** for ALTER TABLE — never raw ALTER
-4. **Versions must be sequential** — 1, 2, 3, ... (no gaps, no decimals)
+4. **Versions must be sequential** and never reused — v1–v6 are gone from the code but their numbers are taken; the next new migration is **v8** (no gaps, no decimals)
 5. **Each migration must be idempotent** — safe to run multiple times
 6. **Test both fresh install AND upgrade** before shipping a new version
-7. **A migration that changes DATA** must: take a backup first (`backupBeforeMigration`), live in `shared/` with its own tests (synthetic + `FIXTURE_DB` on a real copy), carry a **post-check that throws** (the transaction then rolls back), never find a ledger row by number alone, never touch rates / line items / supplier tables unless that is its stated purpose, and be rehearsed with `npm run report:prod-readiness` (`COMPARE_DB`) → 0 FAIL
+7. **A migration that changes DATA** must: take a permanent backup copy first (`fs.copyFileSync(db.name, …)` — the old `backupBeforeMigration` helper was removed in 2.8.0, see git history), live in `shared/` with its own tests (synthetic + `FIXTURE_DB` on a real copy), carry a **post-check that throws** (the transaction then rolls back), never find a ledger row by number alone, never touch rates / line items / supplier tables unless that is its stated purpose, and be rehearsed with `npm run report:prod-readiness` (`COMPARE_DB`) → 0 FAIL
 8. **Triggers** are defined only in `shared/ledgerGuards.js` and re-created at every start — never with a create-only-if-missing statement

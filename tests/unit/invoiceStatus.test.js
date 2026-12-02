@@ -42,6 +42,4 @@ test('the app has no second copy of the rule: recalculateInvoiceStatus uses comp
   const fn = src.slice(src.indexOf('function recalculateInvoiceStatus'), src.indexOf('// Products CRUD'));
   assert.ok(/computeInvoiceStatus\(/.test(fn), 'recalculateInvoiceStatus must call computeInvoiceStatus');
   assert.ok(!/status = '(paid|partially_paid|overdue|awaiting_payment)'/.test(fn), 'no inline status rule may be left in recalculateInvoiceStatus');
-  const mig = fs.readFileSync(path.join(root, 'shared/prodAlignment.js'), 'utf8');
-  assert.ok(/computeInvoiceStatus\(/.test(mig), 'the v5 migration must use the same function');
 });
