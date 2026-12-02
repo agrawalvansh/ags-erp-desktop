@@ -29,7 +29,7 @@
       "backend/**/*.db",
       "node_modules/node-pdf-printer/**/*"
     ],
-    "includeSubNodeModules": false,
+    "npmRebuild": false,
     "buildDependenciesFromSource": false,
     "nodeGypRebuild": false,
     "win": {
@@ -99,6 +99,7 @@
     "test:integration:release-fixes": "electron tests/integration/release-2.7.0-fixes.cjs",
     "test:integration:sidebar": "electron tests/integration/sidebar.cjs",
     "test:integration:ledger-layout": "electron tests/integration/ledger-layout.cjs",
+    "smoke:packaged": "electron scripts/packaged-smoke.cjs",
     "report:prod-readiness": "electron scripts/prod-readiness-report.cjs",
     "settle:invoices": "electron scripts/settle-invoices.cjs",
     "start": "electron .",
@@ -122,7 +123,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^37.2.4",
-    "electron-builder": "^24.13.3",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-plugin-jsx-a11y": "^6.10.2",
