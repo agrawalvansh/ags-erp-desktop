@@ -30,7 +30,11 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      ...reactHooks.configs.recommended.rules,
+      // The two classic hooks rules, set explicitly. eslint-plugin-react-hooks 7's `recommended` preset also switches on ~14 React-Compiler
+      // rules (set-state-in-effect, refs, static-components, immutability, purity …): they add 79 findings to this code base. They are
+      // readiness hints for the optional React Compiler, not bugs, so they are NOT enabled here (see docs/dependency-upgrade-2026-12.md).
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
       // a component used only as <Component /> counts as used (without these two rules every JSX import is reported as unused)
       'react/jsx-uses-vars': 'error',
       'react/jsx-uses-react': 'error',
