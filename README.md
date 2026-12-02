@@ -4,10 +4,10 @@
 
 **Offline-First Inventory, Invoicing & Accounting Suite**
 
-[![Electron](https://img.shields.io/badge/Electron-37-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Electron](https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev/)
 [![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/Version-2.8.0-blue.svg)](package.json)
@@ -28,7 +28,7 @@ A production-grade, cross-platform desktop ERP application built for a real-worl
 |--------|-------------|
 | **Invoice Engine** | GST-ready invoices with auto-ID generation, multi-payment tracking, overdue detection, and payment status lifecycle management |
 | **Product Catalog** | Full CRUD with soft-delete, code auto-generation, cost-price visibility toggle, Marathi transliteration, and catalog PDF export |
-| **Quick Sales (POS)** | Lightweight point-of-sale flow for ad-hoc transactions without customer assignment |
+| **Quick Sales (POS)** | Lightweight point-of-sale flow for ad-hoc transactions: optional customer name / mobile / address (printed as BILL TO), and one-click **Convert to Invoice** when the customer decides to keep a balance |
 | **Customer & Supplier Accounts** | Double-entry Maal (credit) / Jama (debit) ledgers with running balances, linked entry protection, and PDF statements |
 | **Order Management** | Customer & supplier orders with status tracking (Placed → In Progress → Completed), advance payments, and order-to-ledger linking |
 | **Notification System** | Automated payment reminders, overdue invoice alerts, desktop notifications, and an in-app notification center with unread badge |
@@ -172,6 +172,9 @@ erDiagram
         TEXT qs_date "NOT NULL"
         REAL total "Auto-calculated"
         TEXT remark
+        TEXT customer_name "optional"
+        TEXT customer_mobile "optional"
+        TEXT customer_address "optional"
     }
 
     quick_sales ||--|{ quick_sale_items : "contains"
@@ -362,7 +365,7 @@ flowchart LR
 | **Navigation & Layout** | 14 | Sidebar with dropdown sections, toast system, notification badge, error boundary, code splitting |
 | **Invoice Module** | 46 | Auto-ID, multi-payment history, status tracking, overdue detection, weight calculator, Marathi print toggle, PDF download, unsaved changes detection |
 | **Product Catalog** | 18 | Search, sort, soft-delete, cost-price toggle, inline edit, Marathi column, catalog PDF |
-| **Quick Sales (POS)** | 18 | Simplified sale flow, weight calculator, print/PDF |
+| **Quick Sales (POS)** | 21 | Simplified sale flow, optional customer details (BILL TO on the PDF, searchable), Convert to Invoice, weight calculator, print/PDF |
 | **Customer Accounts** | 29 | Maal/Jama ledger, linked entry protection, cascade delete, payment reminders, invoice status badges, link payment to invoice |
 | **Supplier Accounts** | 18 | Mirror of customer accounts for purchase-side |
 | **Customer Orders** | 20 | Status tracking, advance payments, per-item remarks, print/PDF |
@@ -384,16 +387,15 @@ flowchart LR
 | Layer | Technology | Purpose |
 |-------|-----------|---------|
 | **Frontend** | React 19 · React Router 7 | Component-based SPA with client-side routing |
-| **Build Tool** | Vite 6 | Fast HMR in dev, optimized production bundles |
+| **Build Tool** | Vite 8 (Rolldown) | Fast production builds, code-split bundles (the app is rebuilt on every `npm run dev`, no HMR) |
 | **Styling** | Tailwind CSS 4 | Utility-first CSS with a custom design system ([`docs/design.md`](docs/design.md)) |
-| **Animations** | Framer Motion | Micro-interactions and page transitions |
-| **Icons** | Lucide React | Consistent, tree-shakeable icon set |
-| **Desktop Shell** | Electron 37 | Cross-platform native window, system tray, print, file system |
+| **Icons** | Lucide React 1.x | Consistent, tree-shakeable icon set |
+| **Desktop Shell** | Electron 45 (Chromium 156, Node 24) | Native window, notifications, file dialogs, printer list; the installer carries its own Electron and Node |
 | **IPC Security** | Context Bridge | Context-isolated preload script   no `nodeIntegration` |
-| **Database** | SQLite 3 (better-sqlite3) | Synchronous, embedded, zero-configuration RDBMS |
-| **PDF Generation** | jsPDF · html2canvas | Client-side PDF rendering for invoices, ledgers, catalogs |
-| **Printing** | react-to-print | System printer integration with printer selection |
-| **Packaging** | electron-builder | NSIS installer (Windows), DMG (macOS) |
+| **Database** | SQLite 3 (better-sqlite3 13) | Synchronous, embedded, zero-configuration RDBMS; ships a ready Windows binary, no compiler needed |
+| **PDF Generation** | jsPDF · jspdf-autotable | Client-side PDF rendering (A5 and A4) for invoices, quick sales, orders, ledgers and the price list |
+| **Printing** | PDFtoPrinter (via `node-pdf-printer`) | Prints the generated PDF to a chosen printer; `shared/printPdf.js` checks the printer, the file and the helper first and reports real errors |
+| **Packaging** | electron-builder 26 | NSIS installer (Windows), DMG (macOS) |
 | **Transliteration** | Google Input Tools API | English → Devanagari product name transliteration |
 
 ---
@@ -408,9 +410,9 @@ ags-erp-desktop/
 ├── ipcHandlers.js             # ~50 IPC channel handlers (CRUD for every module)
 ├── shared/                    # Plain-JS modules used by BOTH the app and the tools / tests
 │   ├── invoiceTotals.js       # Money rules + the ONE invoice-status rule
-│   ├── customerDetails.js, settleInvoices.js   # quick-sale customer details cleaning; manual settle tool
+│   ├── customerDetails.js, printPdf.js, settleInvoices.js   # quick-sale customer fields; PDF → printer helper with real checks; manual settle tool
 │   └── ledgerGuards.js        # DB triggers, re-created at every start
-├── scripts/                   # Read-only readiness report, one-off settle script
+├── scripts/                   # Read-only readiness report, one-off settle script, packaged-app smoke test
 ├── tests/                     # unit/ (node --test) and integration/ (inside Electron)
 │
 ├── src/                       # React Application
@@ -434,7 +436,7 @@ ags-erp-desktop/
 │   │   └── accounts/          # Customer & supplier account ledgers
 │   │
 │   ├── pages/                 # Standalone pages (login, notifications, 404)
-│   └── utils/                 # Sorting, formatting, PDF generation
+│   └── utils/                 # Sorting, formatting, PDF generation, Quick Sale → Invoice helper
 │
 ├── docs/                      # Technical documentation
 │   ├── features.md            # Complete 200+ feature catalog
@@ -444,7 +446,9 @@ ags-erp-desktop/
 │   ├── To-Do.md               # The one backlog (what is still to implement)
 │   ├── RELEASE_NOTES_2.7.0.md # What changed in 2.7.0 and how to upgrade
 │   ├── RELEASE_NOTES_2.7.1.md # Printing fix
-│   ├── RELEASE_NOTES_2.8.0.md # Quick-sale customer details; migrations v1–v6 removed
+│   ├── RELEASE_NOTES_2.8.0.md # Quick-sale customer details, Convert to Invoice; migrations v1–v6 removed; technology upgrade
+│   ├── dependency-upgrade-2026-12.md          # Versions, config changes, findings and new-feature ideas of the 2.8.0 upgrade
+│   ├── open-source-contribution-candidates.md # Workarounds that may be worth an upstream issue / PR
 │   ├── code_review_*.md       # Production-readiness audit and its status
 │   └── USER_GUIDE.md          # End-user guide
 │
@@ -462,12 +466,12 @@ ags-erp-desktop/
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| **Node.js** | ≥ 20 | [Download](https://nodejs.org/) |
+| **Node.js** | ≥ 22.12 | [Download](https://nodejs.org/) — only on the PC that builds or develops (Vite 8, better-sqlite3 13); the installed app needs no Node |
 | **Git** | Any | |
-| **Native Build Tools** |   | Required by `better-sqlite3` (C++ bindings) |
+| **C++ compiler** | not needed | `better-sqlite3` 13 ships a ready Windows binary (N-API); no Visual Studio Build Tools or Python |
 
-**Windows:** Visual Studio Build Tools + Python  
-**macOS:** `xcode-select --install`
+**Windows 10/11, 64-bit** is required to run the installed app (Electron 44+ dropped 32-bit). The installer must be built on a PC with Windows developer mode or an elevated terminal (Windows symlink privilege).  
+**Electron binary:** since Electron 42 `npm install` no longer downloads it; it is downloaded on the first run and when packaging.
 
 ### Installation
 
@@ -476,7 +480,7 @@ ags-erp-desktop/
 git clone https://github.com/agrawalvansh/ags-erp-desktop.git
 cd ags-erp-desktop
 
-# Install dependencies (native modules are built automatically via postinstall)
+# Install dependencies (the SQLite binary ships ready-made; Electron itself is downloaded on first run)
 npm install
 ```
 
@@ -516,7 +520,9 @@ The installer is output to the `release/` directory.
 | `npm run build-react` | Vite production build only (no Electron packaging) |
 | `npm run start` | Launch Electron against pre-built `dist/` |
 | `npm test` | Unit tests (plain Node) |
-| `npm run test:integration:*` | Integration tests inside Electron (see [`docs/testing.md`](docs/testing.md)) |
+| `npm run test:integration:*` | Integration tests inside Electron (see [`docs/testing.md`](docs/testing.md)); the window suites need the screen focus — do not use the mouse / keyboard while they run |
+| `npm run test:integration:dist-smoke` | Smoke test of the **built** app (real `main.cjs` + Vite `dist/`); run `npx vite build` first |
+| `npm run smoke:packaged` | Smoke test of the **packaged** app; run `npx electron-builder --dir -c.win.signAndEditExecutable=false` first |
 | `npm run lint:a11y` / `npm run lint` | Accessibility lint / general lint |
 | `npm run report:prod-readiness` | Read-only report that judges a database migration (0 FAIL required) |
 | `npm run settle:invoices` | One-off: mark approved settled accounts\' invoices as paid (dry run by default) |
@@ -548,7 +554,8 @@ sequenceDiagram
 |---------|------------|
 | `products:getAll` | List all active products (excludes soft-deleted) |
 | `products:create` | Create product + auto-transliterate to Marathi |
-| `invoices:create` | Create invoice + line items + auto Maal entry + optional Jama |
+| `invoices:create` | Create invoice + line items + auto Maal entry + optional Jama; when converting a Quick Sale also adds missing products to the Price List and deletes the quick sale (`source_qs_id`, `new_product`) in the same transaction |
+| `quickSales:create` | Create a quick sale (+ optional customer name / mobile / address) |
 | `invoices:getNextId` | Next document number (counter + 1) |
 | `customers:maalGet` | Fetch single Maal entry for editing |
 | `customers:txnCreate` | Record a Jama payment (with optional invoice linking) |
@@ -567,15 +574,17 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A["App Starts"] --> B["Open erp.db"]
-    B --> C["Create core tables<br/>(CREATE TABLE IF NOT EXISTS)"]
+    B --> B2{"Older than<br/>schema v6?"}
+    B2 -->|Yes| J
+    B2 -->|No| C["Create core tables<br/>(CREATE TABLE IF NOT EXISTS)"]
     C --> D["Read schema_version"]
     D --> E{"Pending<br/>migrations?"}
-    E -->|Yes| F["Create backup<br/>erp.db.backup-vN-time"]
+    E -->|Yes| F["Temporary copy<br/>erp.db.pre-migration"]
     F --> G["Run migrations<br/>in sequence"]
     G --> H["Validate schema<br/>against EXPECTED_SCHEMA"]
     E -->|No| H
     H -->|Pass| I["App continues"]
-    H -->|Fail| J["Show error dialog<br/>listing missing tables/columns"]
+    H -->|Fail| J["Show error dialog<br/>(missing tables / columns,<br/>or data file too old)"]
     J --> K["app.quit()"]
 
     style F fill:#DBEAFE,stroke:#2563EB,color:#1E3A5F
@@ -612,7 +621,9 @@ flowchart TD
 | [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | End-user guide |
 | [`docs/To-Do.md`](docs/To-Do.md) | The one backlog — everything still to implement |
 | [`docs/RELEASE_NOTES_2.7.0.md`](docs/RELEASE_NOTES_2.7.0.md) | What changed in 2.7.0 and how to upgrade safely |
-| [`docs/RELEASE_NOTES_2.8.0.md`](docs/RELEASE_NOTES_2.8.0.md) | What changed in 2.8.0 (quick-sale customer details, migrations v1–v6 removed) |
+| [`docs/RELEASE_NOTES_2.8.0.md`](docs/RELEASE_NOTES_2.8.0.md) | What changed in 2.8.0 (quick-sale customer details, Convert to Invoice, migrations v1–v6 removed, technology upgrade) |
+| [`docs/dependency-upgrade-2026-12.md`](docs/dependency-upgrade-2026-12.md) | The 2.8.0 upgrade: every package before / after, config changes, findings, new-feature ideas |
+| [`docs/open-source-contribution-candidates.md`](docs/open-source-contribution-candidates.md) | Workarounds built here that may be worth an upstream issue or pull request |
 | [`docs/code_review_findings.md`](docs/code_review_findings.md) | Production-readiness audit with the status of every finding |
 
 ---
@@ -623,7 +634,7 @@ flowchart TD
 2. Follow the [design system](docs/design.md) for UI changes.
 3. Add a versioned migration in `db.js` for any schema changes (see [`docs/migrations.md`](docs/migrations.md)).
    A migration that changes **data** follows the rules in that guide (own backup, self-check, tests, readiness report). The list currently ends at **v7**.
-4. Run `npm test` and the integration tests before opening a PR (see [`docs/testing.md`](docs/testing.md)).
+4. Run `npm test` and the integration tests before opening a PR (see [`docs/testing.md`](docs/testing.md)); use Node ≥ 22.12 and keep the mouse / keyboard still while the window suites run.
 5. Commit with [conventional messages](https://www.conventionalcommits.org/).
 6. Open a Pull Request improvements welcome!
 
