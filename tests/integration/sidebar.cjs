@@ -49,7 +49,7 @@ fs.writeFileSync(path.join(tmp, 'page.html'), `<!doctype html><meta charset="utf
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1000, height: 700, show: true, x: 30, y: 30 });
   win.setIgnoreMouseEvents(true); // the real cursor must not hover the test window: only the dispatched events count
-  win.webContents.on('console-message', (_e, level, msg) => { if (level >= 2) console.log('[renderer]', msg.slice(0, 300)); });
+  win.webContents.on('console-message', (e) => { if (e.level === 'warning' || e.level === 'error') console.log('[renderer]', String(e.message).slice(0, 300)); });
   const js = (c) => win.webContents.executeJavaScript(c);
   const sleep = (ms = 120) => new Promise((r) => setTimeout(r, ms));
   const navW = () => js(`Math.round(document.querySelector('nav').getBoundingClientRect().width)`);

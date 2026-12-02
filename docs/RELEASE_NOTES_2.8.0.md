@@ -35,6 +35,11 @@
 * They ran on every real database in 2.7.0 / 2.7.1, so their code (and the one-off tests and the whole-rupee report that only served them) was deleted. A brand-new database now gets its final table layout directly. The numbering **continues at v7**. Old code stays in git history (see `docs/migrations.md` → *Migration history*).
 * The start-up check is also stricter in one place: a file that is merely **one version behind** is never "reset to 0" any more — it just runs the pending migration(s).
 
+### Technology upgrade (all packages to the latest stable versions)
+* **Electron 37 → 45.6.0**, electron-builder 24 → 26, Vite 6 → 8, better-sqlite3 12 → 13 (SQLite 3.54), React 19.1 → 19.3, React Router 7.8 → 7.18, Tailwind 4.1 → 4.3, lucide-react 0.x → 1.x and the smaller libraries — one package at a time, each only after the full test suite was green. Security audit: **36 issues (2 critical) → 7**, all of them in electron-builder's build-time tools (not part of the app). ESLint stays on version 9 (its plugins do not support 10 yet).
+* **For you:** nothing changes on screen except a few pixels of icons / toasts from the new library versions. **Build PCs need Node 22.12 or newer.** Build the installer on your other laptop as before.
+* New: the built app (real `main.cjs` + the Vite build) and the packaged app each have a smoke test; the full list of versions, configuration changes, findings and **new-feature ideas** is in `docs/dependency-upgrade-2026-12.md`.
+
 ## Checks
 * Unit tests 177 / 177, 17 integration suites (incl. seven window suites — two of them run the **real Quick Sale and Invoice screens** with real key presses against the real backend on a temporary database), lint 0 errors, accessibility lint clean, the renderer builds. `npm run report:prod-readiness` on a copy of the migrated shop database, before and after the v7 upgrade: **0 FAIL**.
 * **Start-up / migration test** (`npm run test:integration:startup`): a new file, a second start, a v6 copy (runs only v7 — data kept, no backup copy), a file older than v6 (refused, byte-identical), a v7 file with a missing column (healed). Rehearsed on copies of the real databases: the migrated shop copy upgrades cleanly (39 quick sales kept, details empty); the untouched 2.6.x original is refused and unchanged.

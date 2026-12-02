@@ -14,12 +14,10 @@ app.setPath('userData', tmp);
 let passed = 0; const ok = (n) => { passed++; console.log(`  ✔ ${n}`); };
 const rendererErrors = [];
 
-// capture renderer problems of every window (works with the old positional and the new object form of 'console-message')
+// capture renderer problems of every window
 app.on('browser-window-created', (_e, win) => {
-  win.webContents.on('console-message', (e, level, message) => {
-    const lvl = e && e.level !== undefined ? e.level : level;
-    const msg = e && e.message !== undefined ? e.message : message;
-    if (lvl === 'error' || lvl === 3) rendererErrors.push(String(msg).slice(0, 300));
+  win.webContents.on('console-message', (e) => {   // the event-object form (the multi-argument form is deprecated since Electron 35)
+    if (e.level === 'error') rendererErrors.push(String(e.message).slice(0, 300));
   });
   win.webContents.on('render-process-gone', (_ev, d) => rendererErrors.push('render process gone: ' + (d && d.reason)));
   win.webContents.on('did-fail-load', (_ev, code, desc, url) => rendererErrors.push(`did-fail-load ${code} ${desc} ${url}`));

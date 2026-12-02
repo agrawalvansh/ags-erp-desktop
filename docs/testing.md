@@ -11,12 +11,14 @@ Everything below runs from the project folder. The **unit tests** run in plain N
 
 | Command | What it proves |
 |---|---|
-| `npm test` | all unit tests (`tests/unit`, ~10 s): money rules, status rule, rates, dates, PDF layouts, accessibility and "never again" source guards |
+| `npm test` | all unit tests (`tests/unit`, ~10 s): money rules, status rule, rates, dates, PDF layouts, accessibility, the lucide icon guard (every icon the app imports exists) and "never again" source guards |
 | `npm run test:integration` | invoice totals end to end (backend authoritative, screen = PDF = DB = ledger) |
 | `npm run test:integration:decimal-rates` | rates with up to 2 decimals stored exactly; a third decimal / negative refused (products, invoices, quick sales, orders) |
 | `npm run test:integration:quick-sales` / `:orders` / `:price-list` | quick-sale total rule and the optional customer name / mobile / address (saved, trimmed, capped, kept on update), order quantity / rate / advance rules, "jump to the edited product" |
 | `npm run test:integration:ledger-identity` | ledger entries found by row id (customer + supplier), same-number clashes, DB guard triggers, triggers refresh themselves |
 | `npm run test:integration:qs-to-invoice` | **the backend of the conversion** (`invoices:create` with `source_qs_id` / `new_product`): normal invoice, hand-typed product created with the line's rate, existing product never changed, quick sale deleted in the same transaction, full rollback on failure, vanished quick sale tolerated, soft-deleted product un-deleted only, bad input refused |
+| `npm run test:integration:dist-smoke` | **the built app** (needs `npx vite build` first): the real `main.cjs` + preload + Vite `dist/` on a temp data folder — no `console.log/warn/debug/info` in the bundle, login page, all 14 module routes + 404, a real Quick Sale typed → totalled → saved → reopened, no renderer error |
+| `npm run smoke:packaged` | **the packaged app** (needs `npx electron-builder --dir -c.win.signAndEditExecutable=false` first): starts `release\win-unpacked\ags-erp.exe` on a temp data folder, checks the SQLite binary is in the package, the app keeps running, the database is created at the newest schema |
 | `npm run test:integration:startup` | **start-up and migration v7** (the real `db.js` in separate processes): a new file, a second start, a v6 copy runs only v7 (data kept, no backup copy), a file older than v6 is refused and left byte-identical, a v7 file with a missing column heals |
 | `npm run test:integration:settle` | the manual settle script (status only; id **and** name must match) |
 | `npm run test:integration:release-fixes` | the bugs found by the final 2.7.0 review: payments follow an invoice, linked payments cannot be edited as manual ones, bulk-delete cascade, reserved numbers, reminders kept, product cost kept, overdue notice follows its invoice, lists beyond 25 rows |

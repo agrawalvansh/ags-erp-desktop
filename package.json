@@ -3,6 +3,9 @@
   "private": true,
   "version": "2.8.0",
   "main": "main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "build": {
     "appId": "software.amitgeneralstore.desktop",
     "productName": "ags-erp",
