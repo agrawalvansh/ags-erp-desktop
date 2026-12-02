@@ -37,3 +37,5 @@ docs/prod-verification-lists*.md
 docs/prod-settle-approved*.txt
 docs/changes.md
 skills-lock.json
+# private working notes (open-source contribution candidates), kept only on the owner's PC
+docs/open-source-contribution-candidates.md

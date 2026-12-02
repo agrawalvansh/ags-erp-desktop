@@ -448,7 +448,6 @@ ags-erp-desktop/
 │   ├── RELEASE_NOTES_2.7.1.md # Printing fix
 │   ├── RELEASE_NOTES_2.8.0.md # Quick-sale customer details, Convert to Invoice; migrations v1–v6 removed; technology upgrade
 │   ├── dependency-upgrade-2026-12.md          # Versions, config changes, findings and new-feature ideas of the 2.8.0 upgrade
-│   ├── open-source-contribution-candidates.md # Workarounds that may be worth an upstream issue / PR
 │   ├── code_review_*.md       # Production-readiness audit and its status
 │   └── USER_GUIDE.md          # End-user guide
 │
@@ -468,7 +467,6 @@ ags-erp-desktop/
 |-------------|---------|-------|
 | **Node.js** | ≥ 22.12 | [Download](https://nodejs.org/) — only on the PC that builds or develops (Vite 8, better-sqlite3 13); the installed app needs no Node |
 | **Git** | Any | |
-| **C++ compiler** | not needed | `better-sqlite3` 13 ships a ready Windows binary (N-API); no Visual Studio Build Tools or Python |
 
 **Windows 10/11, 64-bit** is required to run the installed app (Electron 44+ dropped 32-bit). The installer must be built on a PC with Windows developer mode or an elevated terminal (Windows symlink privilege).  
 **Electron binary:** since Electron 42 `npm install` no longer downloads it; it is downloaded on the first run and when packaging.
@@ -623,7 +621,6 @@ flowchart TD
 | [`docs/RELEASE_NOTES_2.7.0.md`](docs/RELEASE_NOTES_2.7.0.md) | What changed in 2.7.0 and how to upgrade safely |
 | [`docs/RELEASE_NOTES_2.8.0.md`](docs/RELEASE_NOTES_2.8.0.md) | What changed in 2.8.0 (quick-sale customer details, Convert to Invoice, migrations v1–v6 removed, technology upgrade) |
 | [`docs/dependency-upgrade-2026-12.md`](docs/dependency-upgrade-2026-12.md) | The 2.8.0 upgrade: every package before / after, config changes, findings, new-feature ideas |
-| [`docs/open-source-contribution-candidates.md`](docs/open-source-contribution-candidates.md) | Workarounds built here that may be worth an upstream issue or pull request |
 | [`docs/code_review_findings.md`](docs/code_review_findings.md) | Production-readiness audit with the status of every finding |
 
 ---
