@@ -131,7 +131,7 @@
     "eslint-plugin-react-refresh": "^0.4.19",
     "globals": "^16.0.0",
     "tailwindcss": "^4.3.5",
-    "vite": "^6.3.5"
+    "vite": "^6.4.6"
   },
   "description": "AGS ERP Desktop",
   "repository": {
