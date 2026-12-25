@@ -1,8 +1,8 @@
-# AGS ERP Desktop 2.8.0 — Release notes (in progress)
+# AGS ERP Desktop 2.8.0 — Release notes
 
 **Previous version:** 2.7.1 · **Platform:** Windows (installer), data stays 100 % local in one SQLite file.
 
-*This file grows as the 2.8.0 items are finished. Planned for the same release but **not done yet**: a change to the accounts list (the owner will specify it; see `docs/To-Do.md` N8).*
+*The planned change to the accounts list (`docs/To-Do.md` N8) is **not** part of 2.8.0 — it moves to the next release.*
 
 ---
 
@@ -11,6 +11,7 @@
 * **Install 2.8.0 over 2.7.1 (or 2.7.0).** The first start runs migration **v7**: it adds three columns to the quick-sales table and **rebuilds the invoice-lines table** (`invoice_items`) so that an invoice line can be an ad-hoc item; every existing line is copied unchanged and verified (the migration stops and changes nothing if even one value differs). It takes a moment. The app keeps the usual temporary safety copy `erp.db.pre-migration` while it runs, and **leaves one permanent copy `erp.db.backup-v7-<time>` next to `erp.db`** — keep it until the new version has been used for a while.
 * **A data file from before 2.7.0 can no longer be upgraded by this version.** If the app says *"This data file is from an older version … Open it once with version 2.7.1 first"*, install 2.7.1, start it once on that file, then install 2.8.0. The message appears **before anything in the file is touched**, so nothing is lost. (The shop's live file is already on 2.7.x, so it is not affected.)
 * Back up as always: close the app and copy `erp.db` (`%APPDATA%\ags-erp\`) before upgrading.
+* **Going back to 2.7.1:** close the app, install 2.7.1 and put the `erp.db` you saved before upgrading (or the `erp.db.backup-v7-<time>` file, renamed to `erp.db`) back into `%APPDATA%\ags-erp\`. Do not open an already-upgraded file with 2.7.1.
 
 ## What's new
 
@@ -55,8 +56,9 @@
 * New: the built app (real `main.cjs` + the Vite build) and the packaged app each have a smoke test; the full list of versions, configuration changes, findings and **new-feature ideas** is in `docs/dependency-upgrade-2026-12.md`.
 
 ## Checks
-* Unit tests 184 / 184, 17 integration suites (incl. seven window suites — two of them run the **real Quick Sale and Invoice screens** with real key presses against the real backend on a temporary database), lint 0 errors, accessibility lint clean, the renderer builds. `npm run report:prod-readiness` on a copy of the migrated shop database, before and after the v7 upgrade: **0 FAIL**.
+* Unit tests 193 / 193, every integration suite (incl. eight window suites — three of them run the **real Quick Sale and Invoice screens** with real key presses against the real backend on a temporary database), lint 0 errors, accessibility lint clean, the renderer builds. `npm run report:prod-readiness` on a copy of the migrated shop database, before and after the v7 upgrade: **0 FAIL**.
 * **Start-up / migration test** (`npm run test:integration:startup`): a new file, a second start, a v6 copy (runs only v7 — data kept, no backup copy when there are no invoice lines), a v6 copy **with invoice lines** (`invoice_items` rebuilt: every row identical including its storage type, fractional quantities kept, permanent backup left), a file older than v6 (refused, byte-identical), a v7 file with a missing column or with the old `invoice_items` (healed). Rehearsed on copies of the real databases: the migrated shop copy upgrades cleanly (39 quick sales kept, details empty); the untouched 2.6.x original is refused and unchanged. **Pre-release review rehearsal (2026-12-02):** a v6 copy built from the shop data (6,591 invoice lines) was upgraded by the real `db.js` → all 6,591 lines identical, integrity ok, `report:prod-readiness` before/after **0 FAIL**. The review also confirmed that a fresh 2.7.1 schema and a fresh 2.8.0 schema are identical for all 20 tables except the three new quick-sale columns.
 * The PDF layout was swept (A5 and A4, 1–40 items, notes, very long names / addresses): no line outside the page or below the margin, no blank page, NOTE / totals together, the table below the customer block. Each new rule was broken on purpose once to prove a test fails.
 * **Known limit (same as the invoice):** the customer name / address print in the standard PDF font, so **Marathi (Devanagari) typed there will not render correctly** — the Marathi font is only used for product names with "Print Product Names in Marathi". Say if the customer block should support Marathi too (a follow-up).
-* **Still needs the owner:** manual checks N12 / N13 in `docs/testing.md` and one real print (A5 and A4) of a quick sale with customer details.
+* **Rehearsal on shop data** (the 23 Nov 2026 `erp-PROD.db` snapshot, brought to v6 with the 2.7.1 code, never the original): the v7 upgrade rebuilt all 6,279 invoice lines identically, invoices / ledger / Price List were byte-identical afterwards, all 371 invoices open, 51 quick sales were converted with the Price List unchanged; `report:prod-readiness` before / after: **0 FAIL**. The built app and the **packaged `.exe`** each pass a smoke test.
+* **Still needs the owner:** manual checks N11–N15 in `docs/testing.md`, one real print (A5 and A4) of a quick sale with customer details and of an invoice (also Marathi), a real install of the installer over 2.7.1, and the upgrade check on a copy of the **current** shop file (`schema_version` must be 6).
