@@ -57,11 +57,12 @@ fs.writeFileSync(path.join(tmp, 'page.html'), `<!doctype html><meta charset="utf
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1200, height: 900, show: true, x: 20, y: 20,
     webPreferences: { preload: path.join(tmp, 'preload.cjs'), contextIsolation: true, nodeIntegration: false } });
-  win.webContents.on('console-message', (_e, level, msg) => { if (level >= 3) console.log('[renderer error]', msg.slice(0, 300)); });
+  win.webContents.on('console-message', (e) => { if (e.level === 'error') console.log('[renderer error]', String(e.message).slice(0, 300)); });
   const js = (c) => win.webContents.executeJavaScript(c);
   const sleep = (ms = 150) => new Promise((r) => setTimeout(r, ms));
   const wait = async (cond, label, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(cond)) return; await sleep(80); } throw new Error('timed out waiting for: ' + label); };
-  const focus = (id) => js(`document.getElementById('${id}').focus()`);
+  // a window that lost the OS focus (the person using the PC while the test runs) fires no focus / key events: take it back first
+  const focus = async (id) => { if (!win.isFocused() || !(await js('document.hasFocus()'))) { win.show(); win.focus(); win.webContents.focus(); await sleep(150); } return js(`document.getElementById('${id}').focus()`); };
   const active = () => js('document.activeElement && document.activeElement.id');
   const val = (id) => js(`document.getElementById('${id}').value`);
   const type = async (text) => { win.webContents.insertText(text); await sleep(60); };
@@ -142,7 +143,7 @@ app.whenReady().then(async () => {
 
     // 8 ── list: found by name, row opens the sale with the details
     await js(`window.__router.navigate('/quick-sales/list')`); await wait(`[...document.querySelectorAll('tbody tr')].some(r => !/no quick sales found/i.test(r.textContent))`, 'the list');
-    await focus('x').catch(() => {}); await js(`document.querySelector('input[aria-label="Search quick sales"]').focus()`); await type('ram'); await sleep(700);
+    await js(`document.querySelector('input[aria-label="Search quick sales"]').focus()`); await type('ram'); await sleep(700);
     assert.equal(await rows(), 1, 'search by name finds the sale');
     await js(`document.querySelector('input[aria-label="Search quick sales"]').select()`); await key('Backspace'); await type('zzzz'); await sleep(700);
     assert.match(await text(), /no quick sales found/i);
