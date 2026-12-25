@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const { app } = require('electron');
 const { installLedgerGuards } = require('./shared/ledgerGuards');
+const { rebuildInvoiceItemsForAdhoc } = require('./shared/invoiceItemsAdhoc');
 
 const userDataPath = app.getPath('userData');
 const dbPath = path.join(userDataPath, 'erp.db');
@@ -36,12 +37,18 @@ function safeAddColumn(db, table, column, definition) {
 const FIRST_SUPPORTED_VERSION = 6;
 const MIGRATIONS = [
   {
+    // 2.8.0 (not released before this version, so v7 holds both parts): (a) quick sales get optional customer name / mobile / address;
+    // (b) invoice lines can be AD-HOC (a hand-typed quick-sale item converted to an invoice without touching the Price List):
+    // `invoice_items` gets product_name / product_size / packing_type / is_temporary and loses its foreign key to `products`
+    // (a table rebuild = a data migration, see shared/invoiceItemsAdhoc.js; it skips itself when the columns already exist).
     version: 7,
-    description: 'Quick sales: optional customer name / mobile / address',
+    description: 'Quick sales: optional customer name / mobile / address; invoice lines may be ad-hoc (invoice_items rebuilt without the products foreign key)',
     up: (db) => {
       safeAddColumn(db, 'quick_sales', 'customer_name', "TEXT DEFAULT ''");
       safeAddColumn(db, 'quick_sales', 'customer_mobile', "TEXT DEFAULT ''");
       safeAddColumn(db, 'quick_sales', 'customer_address', "TEXT DEFAULT ''");
+      const r = rebuildInvoiceItemsForAdhoc(db);
+      console.log(r.skipped ? '[DB] v7: invoice_items already has the ad-hoc columns' : `[DB] v7: invoice_items rebuilt (${r.rows} row(s) verified identical)${r.backup ? `, backup ${r.backup}` : ''}`);
     }
   },
 ];
@@ -73,7 +80,7 @@ const EXPECTED_SCHEMA = {
   customers: ['customer_id', 'name', 'address', 'mobile', 'reminder_enabled', 'reminder_days'],
   suppliers: ['supplier_id', 'name', 'address', 'mobile', 'reminder_enabled', 'reminder_days'],
   invoices: ['invoice_id', 'customer_id', 'invoice_date', 'remark', 'packing', 'freight', 'riksha', 'grand_total', 'invoice_time', 'is_private_note', 'status', 'payment_due_days'],
-  invoice_items: ['id', 'invoice_id', 'product_code', 'quantity', 'selling_price'],
+  invoice_items: ['id', 'invoice_id', 'product_code', 'quantity', 'selling_price', 'product_name', 'product_size', 'packing_type', 'is_temporary'],
   customer_orders: ['order_id', 'customer_id', 'order_date', 'remark', 'status'],
   customer_order_items: ['id', 'order_id', 'product_code', 'product_name', 'product_size', 'packing_type', 'quantity', 'selling_price', 'item_remark', 'is_temporary'],
   supplier_orders: ['order_id', 'supplier_id', 'order_date', 'remark', 'status'],
@@ -192,8 +199,11 @@ try {
       product_code    TEXT    NOT NULL,
       quantity        INTEGER NOT NULL,
       selling_price   REAL    NOT NULL,
-      FOREIGN KEY(invoice_id)   REFERENCES invoices(invoice_id),
-      FOREIGN KEY(product_code) REFERENCES products(code)
+      product_name    TEXT    DEFAULT '',
+      product_size    TEXT    DEFAULT '',
+      packing_type    TEXT    DEFAULT '',
+      is_temporary    INTEGER DEFAULT 0,
+      FOREIGN KEY(invoice_id)   REFERENCES invoices(invoice_id)
     )
   `).run();
 

@@ -21,10 +21,12 @@ export default defineConfig(({ mode }) => ({
       // Exclude html2canvas — it's an optional transitive dep of jsPDF, never imported
       external: ['html2canvas'],
       output: {
-        manualChunks: {
-          // Separate heavy vendor libs into their own cacheable chunks
-          'vendor-pdf': ['jspdf', 'jspdf-autotable'],
-          'vendor-router': ['react-router-dom'],
+        // Separate heavy vendor libs into their own cacheable chunks.
+        // Function form: accepted by Rollup (Vite 6) AND Rolldown (Vite 8) — the object form is rejected by Vite 8.
+        manualChunks: (id) => {
+          if (/[\\/]node_modules[\\/](jspdf|jspdf-autotable)[\\/]/.test(id)) return 'vendor-pdf';
+          if (/[\\/]node_modules[\\/](react-router|react-router-dom)[\\/]/.test(id)) return 'vendor-router';
+          return undefined;
         },
       },
     },

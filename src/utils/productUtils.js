@@ -73,6 +73,21 @@ export const capitalizeWords = (str) => {
 };
 
 /**
+ * A name somebody TYPED (a quick-sale line, an ad-hoc invoice line): only the first letter of every space-separated word is
+ * capitalised. Hyphens are part of the name ("Parle-G", "Brass Chandan Wati - Plates L/W") and are never touched.
+ */
+export const capitalizeWordStarts = (name) => {
+    if (!name) return '';
+    return String(name).split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+};
+
+/**
+ * A name that is really a product CODE ("miniraj-at-500-gms": legacy Price List names, or a line that has no name at all):
+ * hyphens become spaces, then every word starts with a capital. NEVER use this on a name that was typed.
+ */
+export const prettifyCodeName = (code) => capitalizeWordStarts(String(code || '').replace(/-/g, ' '));
+
+/**
  * Allowed packing types - strict list, no custom values allowed
  * These values must be used exactly as defined
  */
@@ -152,6 +167,46 @@ export const findProductByNameAndSize = (name, size, products) => {
     found = products.find(p => normalizeProductCode(p.code) === expectedCode);
 
     return found || null;
+};
+
+/**
+ * Invoice "Add Item": what would the Price List need for the line being typed? (pure; the page shows a tick-box from this
+ * and `handleAddItem` acts on it — one rule for both.)
+ *
+ *   kind 'none'   nothing to decide (line equals the Price List, no rate yet, or an ad-hoc line that has no Price List product)
+ *   kind 'update' an EXISTING product whose rate and/or Unit differs from what was typed  -> tick = write them to the Price List
+ *   kind 'create' a product that is not in the Price List                                 -> tick = add it to the Price List
+ *
+ * `code` is the product code the line should use (the matched product's, or one generated from name + size for 'create').
+ * @param {{code?:string, productName?:string, size?:string, sellingPrice?:string|number, packingType?:string, originalProduct?:object|null, adhoc?:boolean}} item
+ * @param {Array} products active Price List
+ */
+export const planPriceListSync = (item, products) => {
+    const list = Array.isArray(products) ? products : [];
+    const name = String((item && item.productName) || '').trim();
+    if (!name) return { kind: 'none' };
+    // A saved / copied ad-hoc line has no Price List product to compare with (retyping its name clears `code`: normal new-product flow)
+    if (item.adhoc && item.code && !list.some((p) => p.code === item.code)) return { kind: 'none', code: item.code };
+
+    const original = item.originalProduct || null;
+    const renamed = Boolean(original) && ((original.name || '') !== item.productName || (original.size || '') !== (item.size || ''));
+    let target;
+    if (!item.code || renamed) {
+        target = findProductByNameAndSize(item.productName, item.size, list);
+        if (!target) return { kind: 'create', code: generateProductCode(item.productName, item.size) };
+    } else {
+        target = original;
+        if (!target) return { kind: 'none', code: item.code };
+    }
+
+    const rate = parseFloat(item.sellingPrice);
+    if (!(rate > 0)) return { kind: 'none', code: target.code, product: target };
+    const listPrice = parseFloat(target.selling_price ?? target.sellingPrice ?? 0) || 0;
+    const listPacking = target.packing_type || target.packingType || '';
+    const priceChanged = listPrice !== rate;
+    const packingChanged = listPacking.trim().toLowerCase() !== String(item.packingType || '').trim().toLowerCase();
+    if (!priceChanged && !packingChanged) return { kind: 'none', code: target.code, product: target };
+    return { kind: 'update', code: target.code, product: target, priceChanged, packingChanged, listPrice, listPacking };
 };
 
 /**

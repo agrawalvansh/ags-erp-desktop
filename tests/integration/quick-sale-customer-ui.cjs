@@ -160,6 +160,18 @@ app.whenReady().then(async () => {
     assert.deepEqual([await val('qs-customer-name'), await val('qs-mobile-number'), await val('qs-address')], ['', '', '']);
     ok('a new quick sale starts with empty customer boxes');
 
+    // 10 ── B2: opening a saved sale and saving it again (e.g. only to add a customer name) must NOT rename a typed product name
+    db.prepare("INSERT INTO quick_sales (qs_id, qs_date, total, remark, qs_time) VALUES ('QS-900', '2026-12-01', 20, '', '10:00')").run();
+    db.prepare("INSERT INTO quick_sale_items (qs_id, product_code, product_name, product_size, packing_type, quantity, selling_price, is_temporary) VALUES ('QS-900', 'brass-chandan-wati---plates-l-w-mix', 'Brass Chandan Wati - Plates L/W', 'Mix', 'Pc', 2, 10, 1)").run();
+    await js(`window.__router.navigate('/quick-sales/QS-900')`);
+    await wait(`document.body.innerText.includes('Brass Chandan Wati - Plates L/W')`, 'the saved sale with its hyphenated name');
+    await focus('qs-customer-name'); await type('Ram Lal');
+    await key('S', ['control']); await wait(`/print quick sale/i.test(document.body.innerText)`, 'the save');
+    const item = db.prepare("SELECT product_name n FROM quick_sale_items WHERE qs_id = 'QS-900'").get();
+    assert.equal(item.n, 'Brass Chandan Wati - Plates L/W', 'the typed name keeps its hyphen after open + save');
+    assert.equal(db.prepare("SELECT customer_name n FROM quick_sales WHERE qs_id = 'QS-900'").get().n, 'Ram Lal');
+    ok('open + save of an old quick sale keeps the typed product name exactly (hyphen included): "Brass Chandan Wati - Plates L/W"');
+
     console.log(`\nAll ${passed} checks passed.`);
     cleanup(0);
   } catch (e) { await fail(e); }

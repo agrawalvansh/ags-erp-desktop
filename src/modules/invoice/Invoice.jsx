@@ -23,20 +23,22 @@ import WeightCalculator from '../../utils/WeightCalculator';
 import {
   generateProductCode,
   capitalizeWords,
-  findProductByNameAndSize,
+  capitalizeWordStarts,
+  planPriceListSync,
   ALLOWED_PACKING_TYPES,
   DEFAULT_PACKING_TYPE,
   sortProducts
 } from '../../utils/productUtils';
 import SelectDropdown from '../../components/SelectDropdown';
-import { quickSaleLinesToInvoiceItems, resolveLinesForSave } from '../../utils/quickSaleToInvoice';
+import { quickSaleLinesToInvoiceItems, resolveLinesForSave, isAdhocLine } from '../../utils/quickSaleToInvoice';
 // A-01: single source of truth for invoice money maths (shared with the backend)
 import { calcInvoiceTotals, lineAmount, formatAmount } from '../../../shared/invoiceTotals';
 import DateInput from '../../components/DateInput';
+import CustomerDetailsCard, { customerInputClass } from '../../components/CustomerDetailsCard';
 
 // Add Item Form Component
 // Improved Add Item Form Component
-const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, setFormErrors, productNameInputRef, onProductSelected, isSubmitting }) => {
+const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, setFormErrors, productNameInputRef, onProductSelected, isSubmitting, priceListPlan, wantsPriceList, onPriceListChoice, onResetPriceListChoice }) => {
   const dropError = (key) => setFormErrors((prev) => { if (!prev[key]) return prev; const { [key]: _gone, ...rest } = prev; return rest; });
   useEffect(() => { dropError('productName'); }, [newItem.productName]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { dropError('quantity'); }, [newItem.quantity]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -177,6 +179,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                 tabIndex={-1}
                 onClick={() => {
                   setNewItem({ ...newItem, productName: '', code: '', size: '', sellingPrice: '', packingType: newItem.packingType, originalProduct: null });
+                  onResetPriceListChoice();
                   productNameInputRef.current?.focus();
                 }}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#434655] hover:text-red-500 cursor-pointer transition-colors"
@@ -221,7 +224,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                 ) : newItem.productName.trim() ? (
                   <div className="px-4 py-3 text-sm text-[#2563EB] text-center flex items-center justify-center gap-1.5">
                     <Plus size={14} />
-                    <span className="font-medium">New item — will be added to Price List</span>
+                    <span className="font-medium">New item — not in the Price List yet</span>
                   </div>
                 ) : null}
               </div>
@@ -328,8 +331,47 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
 
 
 
+        {/* Price List choice — only when the line differs from / is missing in the Price List. It sits in the DOM before the Add button
+            (Tab: Rate -> box -> Add) and is drawn on the second row. Default: ticked for a NEW product, unticked for an existing one. */}
+        {(priceListPlan.kind === 'update' || priceListPlan.kind === 'create') && (() => {
+          const isUpdate = priceListPlan.kind === 'update';
+          const changes = [];
+          const kept = [];
+          if (isUpdate && priceListPlan.priceChanged) {
+            changes.push(`Rate ₹${formatRate(priceListPlan.listPrice)} → ₹${formatRate(parseFloat(newItem.sellingPrice) || 0)}`);
+            kept.push(`₹${formatRate(priceListPlan.listPrice)}`);
+          }
+          if (isUpdate && priceListPlan.packingChanged) {
+            changes.push(`Unit ${priceListPlan.listPacking || '—'} → ${newItem.packingType}`);
+            kept.push(`Unit ${priceListPlan.listPacking || '—'}`);
+          }
+          const hint = isUpdate
+            ? (wantsPriceList ? `${changes.join(' · ')}` : `Invoice only · Price List stays ${kept.join(' · ')}`)
+            : (wantsPriceList ? 'New product · saved to the Price List' : 'One-off · this invoice only');
+          return (
+            // drawn under Qty / Unit / Rate (next to what it is about), but kept in the DOM before the Add button: Tab = Rate -> box -> Add
+            <div className="col-span-12 md:col-span-6 md:col-start-7 md:row-start-2">
+              <label
+                htmlFor="inv-pricelist-sync"
+                className={`inline-flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-lg border py-2 pl-3 pr-4 cursor-pointer select-none transition-colors focus-within:ring-2 focus-within:ring-[#004AC6]/25 ${wantsPriceList ? 'bg-[#EFF6FF] border-[#2563EB]/50' : 'bg-white border-[#C3C6D7] hover:bg-[#F2F4F6]'}`}
+              >
+                <input
+                  id="inv-pricelist-sync"
+                  type="checkbox"
+                  checked={Boolean(wantsPriceList)}
+                  onChange={(e) => onPriceListChoice(e.target.checked)}
+                  aria-describedby="inv-pricelist-sync-hint"
+                  className="h-[18px] w-[18px] shrink-0 cursor-pointer rounded accent-[#004AC6]"
+                />
+                <span className="text-xs font-bold text-[#191C1E]">{isUpdate ? 'Update Price List' : 'Add to Price List'}</span>
+                <span id="inv-pricelist-sync-hint" className={`text-xs ${wantsPriceList ? 'text-[#004AC6]' : 'text-[#434655]'}`}>{hint}</span>
+              </label>
+            </div>
+          );
+        })()}
+
         {/* Add Button — col-span-2 */}
-        <div className="col-span-12 md:col-span-2 md:col-start-11">
+        <div className="col-span-12 md:col-span-2 md:col-start-11 md:row-start-1">
           <span className="block text-[10px] mb-1.5 invisible" aria-hidden="true">&nbsp;</span>
           <button
             onClick={handleAddItem}
@@ -379,6 +421,12 @@ const Invoice = () => {
   });
   const [total, setTotal] = useState(0);
   const [products, setProducts] = useState([]);
+  // "Update Price List" / "Add to Price List" tick-box next to the rate. `null` = the user has not touched it: the default is
+  // ticked for a NEW product and unticked for an existing one. The choice belongs to the kind of decision it was made for, so it
+  // falls back to the default by itself when the situation changes.
+  const [priceListChoice, setPriceListChoice] = useState(null);
+  const priceListPlan = useMemo(() => planPriceListSync(newItem, products), [newItem, products]);
+  const wantsPriceList = priceListChoice && priceListChoice.kind === priceListPlan.kind ? priceListChoice.value : priceListPlan.kind === 'create';
   const [packing, setPacking] = useState('');
   const [freight, setFreight] = useState('');
   const [riksha, setRiksha] = useState('');
@@ -678,6 +726,20 @@ const Invoice = () => {
           };
 
           const processedItems = inv.items.map((item) => {
+            // An ad-hoc line (2.8.0) was never in the Price List: its own name / size / packing are shown exactly as saved
+            if (item.is_temporary === 1) {
+              return {
+                ...item,
+                isTemporary: true,
+                productName: capitalizeWordStarts(item.product_name || ''),
+                size: item.size || '',
+                code: item.product_code,
+                quantity: parseFloat(item.quantity).toFixed(3),
+                packingType: item.packing_type || '',
+                sellingPrice: parseFloat(item.selling_price).toFixed(3),
+                amount: lineAmount(item.quantity, item.selling_price).toFixed(3),
+              };
+            }
             // Find matching product details (for packing type, size etc.)
             const prod = products.find((p) => p.code === item.product_code) || {};
 
@@ -846,100 +908,45 @@ const Invoice = () => {
 
     const amount = lineAmount(quantity, sellingPrice);
 
-    // Check if user selected an existing product and then modified the name/size
-    const originalProduct = newItem.originalProduct;
-    const nameChanged = originalProduct && originalProduct.name !== newItem.productName;
-    const sizeChanged = originalProduct && (originalProduct.size || '') !== (newItem.size || '');
+    // What does the Price List need for this line? `planPriceListSync` (one rule, also behind the tick-box next to the rate).
+    // Nothing is written to the Price List unless the box is ticked: default ticked for a NEW product, unticked for an existing one.
+    const plan = priceListPlan;
+    const target = plan.product || null;
+    let productCode = plan.code || newItem.code;
+    let lineName = newItem.productName;
+    let lineSize = newItem.size || '';
+    // `ownData`: the line keeps its own name / size / Unit (an ad-hoc invoice line) instead of reading them from the Price List
+    let ownData = false;
 
-    let productCode = newItem.code;
-
-    // If name or size was changed, check if another DB product matches
-    if (nameChanged || sizeChanged) {
-      const existingProduct = findProductByNameAndSize(newItem.productName, newItem.size, products);
-
-      if (existingProduct) {
-        // Use existing product's code
-        productCode = existingProduct.code;
-
-        // Detect price and packing type changes
-        const existingPrice = parseFloat(existingProduct.selling_price ?? existingProduct.sellingPrice ?? 0) || 0;
-        const existingPacking = (existingProduct.packing_type || '').trim().toLowerCase();
-        const formPacking = (newItem.packingType || '').trim().toLowerCase();
-        const priceChanged = existingPrice !== sellingPrice;
-        const packingChanged = existingPacking !== formPacking;
-
-        if (priceChanged || packingChanged) {
-          try {
-            await window.api.invoke('products:update', {
-              code: productCode,
-              name: existingProduct.name,
-              size: existingProduct.size || '',
-              packing_type: newItem.packingType || existingProduct.packing_type,
-              cost_price: existingProduct.cost_price || 0,
-              selling_price: sellingPrice
-            });
-            const updates = [];
-            if (priceChanged) updates.push('price');
-            if (packingChanged) updates.push('packing type');
-            toast.success(`Product ${updates.join(' & ')} updated in Price List`);
-            const updatedProducts = await window.api.getProducts();
-            setProducts(updatedProducts);
-          } catch (err) {
-            console.error('Error updating product:', err);
-          }
-        }
-      } else {
-        // No matching DB product — create in price list
-        productCode = generateProductCode(newItem.productName, newItem.size);
-        try {
-          await window.api.invoke('products:create', {
-            code: productCode,
-            name: newItem.productName,
-            size: newItem.size || '',
-            packing_type: newItem.packingType || DEFAULT_PACKING_TYPE,
-            cost_price: 0,
-            selling_price: sellingPrice
-          });
-          toast.success('New product added to Price List');
-          const updatedProducts = await window.api.getProducts();
-          setProducts(updatedProducts);
-        } catch (err) {
-          console.error('Error creating product:', err);
-        }
-      }
-    } else if (newItem.code && originalProduct) {
-      // Using existing DB product without name/size change — sync price and/or packing type if different
-      const originalPrice = parseFloat(originalProduct.selling_price ?? originalProduct.sellingPrice ?? 0) || 0;
-      const originalPacking = (originalProduct.packing_type || '').trim().toLowerCase();
-      const formPacking = (newItem.packingType || '').trim().toLowerCase();
-      const priceChanged = originalPrice !== sellingPrice;
-      const packingChanged = originalPacking !== formPacking;
-
-      if (priceChanged || packingChanged) {
-        try {
-          await window.api.invoke('products:update', {
-            code: newItem.code,
-            name: originalProduct.name,
-            size: originalProduct.size || '',
-            packing_type: newItem.packingType || originalProduct.packing_type,
-            cost_price: originalProduct.cost_price || 0,
-            selling_price: sellingPrice
-          });
+    if (plan.kind === 'update') {
+      if (wantsPriceList) {
+        const res = await window.api.invoke('products:update', {
+          code: target.code,
+          name: target.name,
+          size: target.size || '',
+          packing_type: newItem.packingType || target.packing_type,
+          cost_price: target.cost_price || 0,
+          selling_price: sellingPrice
+        });
+        if (res && res.error) {
+          toast.error(`Price List not updated: ${res.error}`);
+        } else {
           const updates = [];
-          if (priceChanged) updates.push('price');
-          if (packingChanged) updates.push('packing type');
+          if (plan.priceChanged) updates.push('price');
+          if (plan.packingChanged) updates.push('packing type');
           toast.success(`Product ${updates.join(' & ')} updated in Price List`);
-          const updatedProducts = await window.api.getProducts();
-          setProducts(updatedProducts);
-        } catch (err) {
-          console.error('Error updating product:', err);
+          setProducts(await window.api.getProducts());
         }
+      } else if (plan.packingChanged) {
+        // Price List untouched, but a normal line reads its Unit from the Price List -> keep the typed Unit on the line itself
+        ownData = true;
+        lineName = target.name;
+        lineSize = target.size || '';
       }
-    } else if (!newItem.code) {
-      // New product typed in — create in price list
-      productCode = generateProductCode(newItem.productName, newItem.size);
-      try {
-        await window.api.invoke('products:create', {
+      // (a changed RATE alone needs nothing: the line always stores its own rate)
+    } else if (plan.kind === 'create') {
+      if (wantsPriceList) {
+        const res = await window.api.invoke('products:create', {
           code: productCode,
           name: newItem.productName,
           size: newItem.size || '',
@@ -947,23 +954,32 @@ const Invoice = () => {
           cost_price: 0,
           selling_price: sellingPrice
         });
-        toast.success('New product added to Price List');
-        const updatedProducts = await window.api.getProducts();
-        setProducts(updatedProducts);
-      } catch (err) {
-        console.error('Error creating product:', err);
+        if (res && res.error) {
+          toast.error(`Price List not updated: ${res.error}`);
+        } else {
+          toast.success('New product added to Price List');
+          setProducts(await window.api.getProducts());
+        }
+      } else {
+        ownData = true; // one-off item: stays on this invoice only
       }
+    } else if (newItem.adhoc && newItem.code && !products.some(p => p.code === newItem.code)) {
+      // An ad-hoc line stays ad-hoc: its own name / size / packing, and NO write to the Price List. The code follows name + size;
+      // if that code now names a Price List product the line simply becomes a normal line pointing at it.
+      productCode = generateProductCode(newItem.productName, newItem.size);
+      ownData = !products.some(p => p.code === productCode);
     }
 
     const newInvoiceItem = {
       code: productCode,
       product_code: productCode,
-      productName: newItem.productName,
-      size: newItem.size || '',
+      productName: lineName,
+      size: lineSize,
       quantity: quantity.toFixed(3),
       packingType: newItem.packingType,
       sellingPrice: sellingPrice.toFixed(3),
-      amount: amount.toFixed(3)
+      amount: amount.toFixed(3),
+      ...(ownData ? { isTemporary: true } : {}),
     };
 
     if (editIndex > -1) {
@@ -985,6 +1001,7 @@ const Invoice = () => {
       sellingPrice: '',
       originalProduct: null,
     });
+    setPriceListChoice(null);
     setFormErrors({});
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -1000,8 +1017,12 @@ const Invoice = () => {
 
   const handleEditItem = (index) => {
     const item = invoiceItems[index];
-    // Find the original product in the products list to track changes
+    // Find the original product in the products list to track changes (the tick-box compares the typed rate / Unit with it).
+    // An ad-hoc line (copied from a quick sale / saved as ad-hoc) whose code is NOT in the Price List has nothing to compare with.
+    // One that keeps the code of a real product (a one-off Unit) is compared like a normal line.
     const originalProduct = products.find(p => p.code === item.code) || null;
+    const adhoc = !originalProduct && isAdhocLine(item, products);
+    setPriceListChoice(null);
     setNewItem({
       code: item.code,
       productName: item.productName,
@@ -1010,6 +1031,7 @@ const Invoice = () => {
       packingType: item.packingType,
       sellingPrice: item.sellingPrice,
       originalProduct: originalProduct,
+      adhoc,
     });
     setEditIndex(index);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1179,10 +1201,14 @@ const Invoice = () => {
     const currentTime = new Date().toTimeString().slice(0, 5);
     setInvoiceTime(currentTime);
     const { grandTotal } = calculateGrandTotal();
-    // Lines copied from a quick sale: hand-typed items are not in the Price List yet — the backend adds them (new_product) inside the
-    // same transaction and deletes the quick sale; an existing product is matched and never changed. Normal invoices are untouched.
+    // Lines copied from a quick sale: an item that is not in the Price List (hand-typed, or its product was deleted) is saved as an AD-HOC
+    // line with its own name / size / packing — the Price List is not touched; the backend deletes the quick sale in the same transaction.
+    // (A normal invoice sends the same plain lines as before; a saved ad-hoc line keeps its flag when the invoice is edited.)
     const fromQs = !currentInvoiceId && sourceQsId ? sourceQsId : '';
-    const resolvedLines = fromQs ? resolveLinesForSave(invoiceItems, products) : null;
+    if (fromQs && products.length === 0) {
+      toast.error('The Price List is not loaded yet — try again in a moment.');
+      return;
+    }
     const payload = {
       customer_id: customerId,
       invoice_date: invoiceDate,
@@ -1191,11 +1217,7 @@ const Invoice = () => {
       freight: parseFloat(freight || 0),
       riksha: parseFloat(riksha || 0),
       grand_total: grandTotal,
-      items: resolvedLines || invoiceItems.map(i => ({
-        product_code: i.code || i.product_code,
-        quantity: parseFloat(i.quantity),
-        selling_price: parseFloat(i.sellingPrice)
-      })),
+      items: resolveLinesForSave(invoiceItems, products),
       // Time and private note
       invoice_time: currentTime,
       is_private_note: isPrivateNote ? 1 : 0,
@@ -1231,14 +1253,7 @@ const Invoice = () => {
         setCustomInvoiceNo(data.invoice_id);
       }
 
-      if (fromQs) {
-        // the saved lines may now use another product code (an existing product was matched): keep the screen = the database
-        setInvoiceItems((prev) => prev.map((it, idx) => (resolvedLines[idx] ? { ...it, code: resolvedLines[idx].product_code, product_code: resolvedLines[idx].product_code } : it)));
-        setSourceQsId('');
-        if (data.products_created > 0) {
-          try { setProducts(await window.api.getProducts()); } catch (e) { console.error('Could not refresh the Price List:', e); }
-        }
-      }
+      if (fromQs) setSourceQsId('');
 
       // Refresh payment/status state from the database (critical after create)
       await loadInvoice(savedInvoiceId);
@@ -1437,7 +1452,11 @@ const Invoice = () => {
     const showPrinterSelection = (generate) => pdf.openPdf(generate);
 
     if (printMarathi) {
-      const codes = invoiceItems.map(i => i.code || i.product_code).filter(Boolean);
+      // an ad-hoc line has no Price List product: it is transliterated from its own name below (step 2), never looked up by its code.
+      // (An ad-hoc line that keeps the code of a real product — a one-off Unit — still uses that product's Marathi name.)
+      const codes = invoiceItems
+        .filter(i => !isAdhocLine(i, products) || products.some(p => p.code === (i.code || i.product_code)))
+        .map(i => i.code || i.product_code).filter(Boolean);
       setIsTranslating(true);
       try {
         const allNames = {};
@@ -1714,17 +1733,15 @@ const Invoice = () => {
         {/* Items copied from a quick sale: the customer is not copied */}
         {sourceQsId && isNewInvoice && (
           <div role="status" className="mx-4 sm:mx-8 mt-4 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-sm text-[#1E3A8A] print:hidden">
-            Items copied from <strong>{sourceQsId}</strong>. Select an existing customer or add a new one to continue — the customer details were not copied.
-            {' '}{sourceQsId} is deleted when this invoice is saved.
+            Items copied from <strong>{sourceQsId}</strong>.
           </div>
         )}
 
         {/* Customer Details Section */}
-        <section className="px-4 sm:px-8 py-6 print:py-3">
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-[#C3C6D7]/10 flex flex-wrap gap-6 items-end">
+        <CustomerDetailsCard ariaLabel="Customer details">
             {/* Customer Search */}
             <div className="flex-1 min-w-[280px] relative" ref={wrapperRef}>
-              <label htmlFor="invoice-customer-search" className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Customer Search</label>
+              <label htmlFor="invoice-customer-search" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Customer Search</label>
               <div className="relative group">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#434655]" size={16} />
                 <input role="combobox" aria-autocomplete="list" aria-expanded={showCustDropdown} aria-controls="inv-cust-list" aria-activedescendant={showCustDropdown && highlightedCustIndex >= 0 ? `inv-cust-opt-${highlightedCustIndex}` : undefined} id="invoice-customer-search"
@@ -1759,7 +1776,7 @@ const Invoice = () => {
                     }
                   }}
                   onBlur={handleCustomerBlur}
-                  className="w-full pl-10 pr-10 py-3 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all"
+                  className={`${customerInputClass} pl-10 pr-10`}
                   placeholder="Search customer name..."
                 />
                 {buyer && (
@@ -1802,29 +1819,28 @@ const Invoice = () => {
 
             {/* Mobile Number */}
             <div className="w-48">
-              <label htmlFor="invoice-mobile-number" className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Mobile Number</label>
+              <label htmlFor="invoice-mobile-number" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Mobile Number</label>
               <input id="invoice-mobile-number"
                 type="text"
                 value={mobileNo}
                 onChange={(e) => setMobileNo(e.target.value)}
-                className="w-full py-3 px-4 bg-[#ECEEF0] border-none rounded-lg text-sm text-[#434655] font-medium"
+                className={customerInputClass}
                 placeholder="Enter mobile number"
               />
             </div>
 
             {/* Address */}
             <div className="flex-[2] min-w-[320px]">
-              <label htmlFor="invoice-shipping-address" className="block text-xs font-semibold text-[#434655] uppercase mb-2 ml-1">Shipping Address</label>
+              <label htmlFor="invoice-shipping-address" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Shipping Address</label>
               <input id="invoice-shipping-address"
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="w-full py-3 px-4 bg-[#ECEEF0] border-none rounded-lg text-sm text-[#434655] font-medium"
+                className={customerInputClass}
                 placeholder="Enter address"
               />
             </div>
-          </div>
-        </section>
+        </CustomerDetailsCard>
 
         {/* Add New Item Form */}
         <div className="p-4 sm:p-6 print:hidden">
@@ -1844,8 +1860,12 @@ const Invoice = () => {
               products={products}
               formErrors={formErrors} setFormErrors={setFormErrors}
               productNameInputRef={productNameInputRef}
-              onProductSelected={() => { }}
+              onProductSelected={() => setPriceListChoice(null)}
               isSubmitting={isAddingItemRef.current}
+              priceListPlan={priceListPlan}
+              wantsPriceList={wantsPriceList}
+              onPriceListChoice={(value) => setPriceListChoice({ kind: priceListPlan.kind, value })}
+              onResetPriceListChoice={() => setPriceListChoice(null)}
             />
           </div>
         </div>
