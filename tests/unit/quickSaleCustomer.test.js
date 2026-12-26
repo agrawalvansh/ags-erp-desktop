@@ -1,4 +1,4 @@
-// Quick Sale: optional customer name / mobile / address (2.8.0) — printed on the LEFT like the invoice's BILL TO block —
+// Quick Sale: optional customer name / mobile / address (2.8.0) — printed on the LEFT like the invoice's TO block —
 // plus the wiring of the three fields through the screen, the list search and the backend, and the 2.8.0 migration clean-up.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,25 +39,25 @@ test('blank customer details print exactly the same as before the fields existed
     for (const blank of [{}, { customerName: '', customerMobile: '', customerAddress: '' }, { customerName: '   ', customerMobile: null, customerAddress: undefined }]) {
       assert.deepEqual(pages(make(paper, 6, blank)), plain, `${paper}: blank details must not change the page`);
     }
-    assert.ok(!plain.flat().some((r) => r.t === 'BILL TO'), `${paper}: no BILL TO caption without details`);
+    assert.ok(!plain.flat().some((r) => r.t === 'TO'), `${paper}: no TO caption without details`);
   }
 });
 
-test('filled details print on the left under BILL TO, the right block does not move, the table starts below them', () => {
+test('filled details print on the left under TO, the right block does not move, the table starts below them', () => {
   for (const paper of ['A5', 'A4']) {
     const margin = paper === 'A5' ? 8 : 14;
     const plain = pages(make(paper, 6))[0];
     const withD = pages(make(paper, 6, { customerName: 'Ram Lal', customerMobile: '98765 43210', customerAddress: 'Shop 4 Main Road Pune' }))[0];
     const get = (runs, t) => runs.find((r) => r.t === t);
-    assert.ok(get(withD, 'BILL TO'), 'BILL TO caption'); assert.ok(get(withD, 'Ram Lal')); assert.ok(get(withD, 'Mobile: 98765 43210'));
+    assert.ok(get(withD, 'TO'), 'TO caption'); assert.ok(get(withD, 'Ram Lal')); assert.ok(get(withD, 'Mobile: 98765 43210'));
     const addr = withD.find((r) => r.t.includes('Shop 4 Main Road Pune'));
     assert.ok(addr, 'address');
-    for (const t of ['BILL TO', 'Ram Lal', 'Mobile: 98765 43210']) assert.ok(Math.abs(get(withD, t).xmm - margin) < 0.6, `${paper} "${t}" starts at the left margin (${get(withD, t).xmm.toFixed(1)} mm)`);
+    for (const t of ['TO', 'Ram Lal', 'Mobile: 98765 43210']) assert.ok(Math.abs(get(withD, t).xmm - margin) < 0.6, `${paper} "${t}" starts at the left margin (${get(withD, t).xmm.toFixed(1)} mm)`);
     // the right block (QS Number / Date) is exactly where it was
     for (const t of ['QS Number:', 'QS-295']) assert.deepEqual([get(withD, t).xmm, get(withD, t).fromBottom], [get(plain, t).xmm, get(plain, t).fromBottom], `${paper} right block "${t}" moved`);
-    // order top to bottom: BILL TO, name, address, mobile, then the table header
+    // order top to bottom: TO, name, address, mobile, then the table header
     const y = (t) => get(withD, t).fromBottom;
-    assert.ok(y('BILL TO') > y('Ram Lal') && y('Ram Lal') > addr.fromBottom && addr.fromBottom > y('Mobile: 98765 43210'));
+    assert.ok(y('TO') > y('Ram Lal') && y('Ram Lal') > addr.fromBottom && addr.fromBottom > y('Mobile: 98765 43210'));
     assert.ok(y('Mobile: 98765 43210') > get(withD, 'Product').fromBottom + 1, `${paper}: the table must start below the customer block`);
   }
 });
@@ -65,10 +65,10 @@ test('filled details print on the left under BILL TO, the right block does not m
 test('a mobile only, or a name only, is enough to print the block (no "Walk-in Customer" default)', () => {
   for (const paper of ['A5', 'A4']) {
     const onlyMobile = pages(make(paper, 3, { customerMobile: '9999999999' }))[0].map((r) => r.t);
-    assert.ok(onlyMobile.includes('BILL TO') && onlyMobile.includes('Mobile: 9999999999'));
+    assert.ok(onlyMobile.includes('TO') && onlyMobile.includes('Mobile: 9999999999'));
     assert.ok(!onlyMobile.some((t) => /Walk-in/i.test(t)));
     const onlyName = pages(make(paper, 3, { customerName: 'Sita' }))[0].map((r) => r.t);
-    assert.ok(onlyName.includes('BILL TO') && onlyName.includes('Sita') && !onlyName.some((t) => t.startsWith('Mobile:')));
+    assert.ok(onlyName.includes('TO') && onlyName.includes('Sita') && !onlyName.some((t) => t.startsWith('Mobile:')));
   }
 });
 
@@ -87,7 +87,7 @@ test('a very long name and address wrap inside the left column: nothing off the 
     }
     // the name is far wider than the left column, so it wraps onto several lines — and nothing is lost
     const first = pages(make(paper, 3, { customerName: LONG_NAME, customerMobile: '98765 43210', customerAddress: LONG_ADDR }))[0];
-    const nameLines = first.filter((r) => LONG_NAME.includes(r.t) && r.t.length > 3);
+    const nameLines = first.filter((r) => LONG_NAME.includes(r.t) && r.t.length > 1);
     assert.ok(nameLines.length >= 2, `${paper}: the long name must wrap`);
     assert.equal(nameLines.map((r) => r.t).join(' '), LONG_NAME);
     const addrRuns = first.filter((r) => LONG_ADDR.includes(r.t) && r.t.length > 3 && !LONG_NAME.includes(r.t));
@@ -105,7 +105,7 @@ test('a very long name and address wrap inside the left column: nothing off the 
     assert.ok(meter.getTextWidth('Mobile: 98765 43210') <= leftMax);
     // the table starts below the whole (tall) customer block, even when it is taller than the right-hand block
     const tableTop = first.find((r) => r.t === 'Product').fromBottom;
-    const leftBlock = first.filter((r) => r.xmm < 20 && (r.t === 'BILL TO' || r.t === 'Mobile: 98765 43210' || LONG_NAME.includes(r.t) || LONG_ADDR.includes(r.t)) && r.t.length > 3);
+    const leftBlock = first.filter((r) => r.xmm < 20 && (r.t === 'TO' || r.t === 'Mobile: 98765 43210' || LONG_NAME.includes(r.t) || LONG_ADDR.includes(r.t)) && r.t.length > 1);
     assert.ok(Math.min(...leftBlock.map((r) => r.fromBottom)) > tableTop + 1, `${paper}: the table must start below the long customer block`);
   }
 });
@@ -147,7 +147,7 @@ test('migrations: the code starts at v7 (v1-v6 were removed in 2.8.0); the remov
   for (const f of ['shared/wholeRupeeMigration.js', 'shared/prodAlignment.js', 'shared/settleApproved.js']) assert.ok(!fs.existsSync(path.join(root, f)), `${f} was deleted`);
 });
 
-test('the BILL TO and QS DETAILS captions are the same size, black, and bigger than the old 7 / 8 pt', () => {
+test('the TO and QS DETAILS captions are the same size, black, and bigger than the old 7 / 8 pt', () => {
   for (const [paper, size] of [['A5', 9], ['A4', 10]]) {
     const info = {};
     for (const m of raw(make(paper, 3, { customerName: 'Ram Lal' })).matchAll(/stream\n([\s\S]*?)\nendstream/g)) {
@@ -155,18 +155,18 @@ test('the BILL TO and QS DETAILS captions are the same size, black, and bigger t
       for (const tok of m[1].matchAll(/\/F\d+ ([\d.]+) Tf|([\d.]+) g\b|\((.*?)\) Tj/g)) {
         if (tok[1]) fontSize = +tok[1];
         else if (tok[2] !== undefined) gray = +tok[2];
-        else if (tok[3] === 'BILL TO' || tok[3] === 'QS DETAILS') info[tok[3]] = { fontSize, gray };
+        else if (tok[3] === 'TO' || tok[3] === 'QS DETAILS') info[tok[3]] = { fontSize, gray };
       }
     }
-    assert.ok(info['BILL TO'] && info['QS DETAILS'], `${paper}: both captions are printed`);
-    assert.equal(info['BILL TO'].fontSize, info['QS DETAILS'].fontSize, `${paper}: BILL TO and QS DETAILS must be the same size`);
-    assert.equal(info['BILL TO'].fontSize, size, `${paper}: caption size`);
-    assert.equal(info['BILL TO'].gray, 0, `${paper}: BILL TO is black`);
+    assert.ok(info['TO'] && info['QS DETAILS'], `${paper}: both captions are printed`);
+    assert.equal(info['TO'].fontSize, info['QS DETAILS'].fontSize, `${paper}: TO and QS DETAILS must be the same size`);
+    assert.equal(info['TO'].fontSize, size, `${paper}: caption size`);
+    assert.equal(info['TO'].gray, 0, `${paper}: TO is black`);
     assert.equal(info['QS DETAILS'].gray, 0, `${paper}: QS DETAILS is black`);
   }
 });
 
-test('the invoice PDF captions (BILL TO / ESTIMATE DETAILS) match the Quick Sale ones: same size, black', () => {
+test('the invoice PDF captions (TO / ESTIMATE DETAILS) match the Quick Sale ones: same size, black', () => {
   const captionStyle = (res, names) => {
     const info = {};
     for (const m of raw(res).matchAll(/stream\n([\s\S]*?)\nendstream/g)) {
@@ -183,12 +183,12 @@ test('the invoice PDF captions (BILL TO / ESTIMATE DETAILS) match the Quick Sale
     const inv = captionStyle(M.invoice.generateInvoicePDF({
       invoiceNo: 'E-1', invoiceDate: '2026-11-22', buyer: 'Vansh', customerId: 'AGS-C-2', address: 'Pune', mobileNo: '9999999999',
       invoiceItems: items.slice(0, 3), total: 1000, packing: 0, freight: 0, riksha: 0, roundOff: 0, grandTotal: 1000, remark: '', payments: [], paper,
-    }), ['BILL TO', 'ESTIMATE DETAILS']);
-    const qs = captionStyle(make(paper, 3, { customerName: 'Ram Lal' }), ['BILL TO', 'QS DETAILS']);
-    assert.ok(inv['BILL TO'] && inv['ESTIMATE DETAILS'], `${paper}: both invoice captions are printed`);
-    assert.equal(inv['BILL TO'].fontSize, inv['ESTIMATE DETAILS'].fontSize, `${paper}: invoice captions are the same size`);
-    assert.equal(inv['BILL TO'].fontSize, size); assert.equal(inv['BILL TO'].fontSize, qs['BILL TO'].fontSize, `${paper}: invoice = quick sale`);
-    assert.equal(inv['BILL TO'].gray, 0); assert.equal(inv['ESTIMATE DETAILS'].gray, 0);
+    }), ['TO', 'ESTIMATE DETAILS']);
+    const qs = captionStyle(make(paper, 3, { customerName: 'Ram Lal' }), ['TO', 'QS DETAILS']);
+    assert.ok(inv['TO'] && inv['ESTIMATE DETAILS'], `${paper}: both invoice captions are printed`);
+    assert.equal(inv['TO'].fontSize, inv['ESTIMATE DETAILS'].fontSize, `${paper}: invoice captions are the same size`);
+    assert.equal(inv['TO'].fontSize, size); assert.equal(inv['TO'].fontSize, qs['TO'].fontSize, `${paper}: invoice = quick sale`);
+    assert.equal(inv['TO'].gray, 0); assert.equal(inv['ESTIMATE DETAILS'].gray, 0);
   }
 });
 

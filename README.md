@@ -28,7 +28,7 @@ A production-grade, cross-platform desktop ERP application built for a real-worl
 |--------|-------------|
 | **Invoice Engine** | GST-ready invoices with auto-ID generation, multi-payment tracking, overdue detection, and payment status lifecycle management |
 | **Product Catalog** | Full CRUD with soft-delete, code auto-generation, cost-price visibility toggle, Marathi transliteration, and catalog PDF export |
-| **Quick Sales (POS)** | Lightweight point-of-sale flow for ad-hoc transactions: optional customer name / mobile / address (printed as BILL TO), and one-click **Convert to Invoice** when the customer decides to keep a balance |
+| **Quick Sales (POS)** | Lightweight point-of-sale flow for ad-hoc transactions: optional customer name / mobile / address (printed under "TO"), and one-click **Convert to Invoice** when the customer decides to keep a balance |
 | **Customer & Supplier Accounts** | Double-entry Maal (credit) / Jama (debit) ledgers with running balances, linked entry protection, and PDF statements |
 | **Order Management** | Customer & supplier orders with status tracking (Placed → In Progress → Completed), advance payments, and order-to-ledger linking |
 | **Notification System** | Automated payment reminders, overdue invoice alerts, desktop notifications, and an in-app notification center with unread badge |
@@ -365,7 +365,7 @@ flowchart LR
 | **Navigation & Layout** | 14 | Sidebar with dropdown sections, toast system, notification badge, error boundary, code splitting |
 | **Invoice Module** | 46 | Auto-ID, multi-payment history, status tracking, overdue detection, weight calculator, Marathi print toggle, PDF download, unsaved changes detection |
 | **Product Catalog** | 18 | Search, sort, soft-delete, cost-price toggle, inline edit, Marathi column, catalog PDF |
-| **Quick Sales (POS)** | 21 | Simplified sale flow, optional customer details (BILL TO on the PDF, searchable), Convert to Invoice, weight calculator, print/PDF |
+| **Quick Sales (POS)** | 21 | Simplified sale flow, optional customer details ("TO" on the PDF, searchable), Convert to Invoice, weight calculator, print/PDF |
 | **Customer Accounts** | 29 | Maal/Jama ledger, linked entry protection, cascade delete, payment reminders, invoice status badges, link payment to invoice |
 | **Supplier Accounts** | 18 | Mirror of customer accounts for purchase-side |
 | **Customer Orders** | 20 | Status tracking, advance payments, per-item remarks, print/PDF |

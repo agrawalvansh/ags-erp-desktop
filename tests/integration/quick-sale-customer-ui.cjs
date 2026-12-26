@@ -136,10 +136,10 @@ app.whenReady().then(async () => {
     assert.equal(printed.length, 1, 'the print job reached the (stub) printer');
     const pdf = Buffer.from(printed[0].pdfBase64, 'base64').toString('latin1');
     const runs = [...pdf.matchAll(/\((.*?)\) Tj/g)].map((m) => m[1]);
-    assert.ok(runs.includes('BILL TO'), 'BILL TO printed'); assert.ok(runs.includes('Ram Lal'), 'name printed');
+    assert.ok(runs.includes('TO'), 'TO printed'); assert.ok(runs.includes('Ram Lal'), 'name printed');
     assert.ok(runs.some((t) => t.includes('Shop 4, Main Road Pune')), 'address printed');
     assert.ok(!runs.some((t) => t.startsWith('Mobile:')), 'the cleared mobile is not printed');
-    ok('Print sends a PDF with BILL TO, the name and the saved address — and no Mobile line, because it was cleared');
+    ok('Print sends a PDF with TO, the name and the saved address — and no Mobile line, because it was cleared');
 
     // 8 ── list: found by name, row opens the sale with the details
     await js(`window.__router.navigate('/quick-sales/list')`); await wait(`[...document.querySelectorAll('tbody tr')].some(r => !/no quick sales found/i.test(r.textContent))`, 'the list');

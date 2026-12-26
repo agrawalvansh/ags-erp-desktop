@@ -119,11 +119,11 @@ export function generateInvoicePDF(data) {
   let leftY = y;
   let rightY = y;
 
-  // LEFT: Bill To
+  // LEFT: To (the customer)
   setDefaultFont('bold');
   doc.setFontSize(L.caption);   // same size and colour as "ESTIMATE DETAILS" and as the Quick Sale captions (bigger and black since 2.8.0)
   doc.setTextColor(...black);
-  doc.text('BILL TO', leftColX, leftY);
+  doc.text('TO', leftColX, leftY);
   leftY += 4;
 
   setDefaultFont('bold');

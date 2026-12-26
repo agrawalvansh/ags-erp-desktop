@@ -101,7 +101,7 @@ export function generateQuickSalePDF(data) {
   const rightLabelX = pageWidth - margin - L.detailBlock;
   let rightY = y;
 
-  // LEFT: BILL TO — only when the user typed at least one of name / mobile / address; otherwise nothing is drawn
+  // LEFT: TO — only when the user typed at least one of name / mobile / address; otherwise nothing is drawn
   // and the header is exactly what it was before these fields existed.
   const custName = String(customerName || '').trim();
   const custMobile = String(customerMobile || '').trim();
@@ -113,7 +113,7 @@ export function generateQuickSalePDF(data) {
     setDefaultFont('bold');
     doc.setFontSize(L.caption);   // same size and colour as "QS DETAILS" (both bigger and black since 2.8.0)
     doc.setTextColor(...black);
-    doc.text('BILL TO', leftColX, leftY);
+    doc.text('TO', leftColX, leftY);
     leftY += 4;
 
     if (custName) {
