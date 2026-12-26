@@ -154,6 +154,23 @@ async function main() {
   assert.equal(JSON.stringify(product('RICE-1KG')), riceBefore, 'the product row is untouched');
   ok('an ad-hoc line may keep the code of a real product (a one-off Unit): own Unit and rate stored and returned, the product is untouched');
 
+  // 15 ── PR #1: an over-limit hand-typed name / size is REFUSED, never silently cut (a converted quick sale is deleted after the save)
+  const longName = 'N'.repeat(201), longSize = 'S'.repeat(51);
+  const qsLong = await makeQs([qsAdhoc('long-one', longName, '', 1, 10)]);                       // a quick sale stores whatever was typed
+  const qsLong2 = await makeQs([qsAdhoc('long-two', 'Short', longSize, 1, 10)]);
+  const s15 = seq(), n15 = one('SELECT COUNT(*) c FROM invoices').c, pl15 = priceList();
+  e = await call('invoices:create', { ...base, source_qs_id: qsLong, items: [adhocLine('long-one', longName, '', 1, 10)] });
+  assert.match(e.error, /^Item 1: the name is longer than 200 characters/);
+  e = await call('invoices:create', { ...base, source_qs_id: qsLong2, items: [adhocLine('long-two', 'Short', longSize, 1, 10)] });
+  assert.match(e.error, /^Item 1: the size is longer than 50 characters/);
+  assert.equal(qsExists(qsLong), true); assert.equal(qsExists(qsLong2), true, 'the quick sales are still there');
+  assert.equal(seq(), s15, 'no invoice number was used'); assert.equal(one('SELECT COUNT(*) c FROM invoices').c, n15); assert.equal(priceList(), pl15);
+  // the same limit on update: nothing is changed
+  r = await call('invoices:create', { ...base, items: [adhocLine('fits', 'N'.repeat(200), 'S'.repeat(50), 1, 10)] }); assert.equal(r.success, true, JSON.stringify(r));
+  e = await upd(r.invoice_id, [adhocLine('fits', longName, '', 1, 10)]); assert.match(e.error, /Item 1: the name is longer than 200 characters/);
+  g = await call('invoices:get', r.invoice_id); assert.deepEqual([g.items[0].product_name.length, g.items[0].size.length], [200, 50], 'the exact-limit text is stored whole and a refused update changes nothing');
+  ok('an over-limit hand-typed name (201) / size (51) is refused on create and update — nothing is cut, the quick sale stays, no number is used, the Price List is untouched');
+
   console.log(`\nAll ${passed} checks passed.`);
 }
 main().then(() => cleanup(0)).catch((e) => { console.error('\n✖ FAILED:', (e && e.stack) || e); cleanup(1); });

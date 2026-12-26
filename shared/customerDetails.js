@@ -7,7 +7,9 @@ const LIMITS = { name: 100, mobile: 20, address: 300 };
 /** Trim, drop control characters, collapse blanks; non-strings are treated as empty. */
 function cleanText(value, max) {
   if (typeof value !== 'string') return '';
-  return value.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  const text = value.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim();
+  // cut by CODE POINTS, never inside a surrogate pair (an emoji is kept whole or dropped whole)
+  return (text.length <= max ? text : Array.from(text).slice(0, max).join('')).trim();
 }
 
 /**

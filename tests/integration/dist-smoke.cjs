@@ -99,6 +99,9 @@ app.whenReady().then(async () => {
 });
 
 async function finish(code) {
+  // main.cjs quits the app when the last window closes (`window-all-closed`): that would end the process with exit code 0 and hide a failure.
+  // Switch that handler off first; app.exit(code) below is the only way out.
+  app.removeAllListeners('window-all-closed');
   // close the window first and let pending IPC calls end, so no handler runs against a closed database
   for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch { /* ignore */ } }
   await new Promise((r) => setTimeout(r, 400));

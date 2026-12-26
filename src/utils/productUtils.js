@@ -169,6 +169,21 @@ export const findProductByNameAndSize = (name, size, products) => {
     return found || null;
 };
 
+const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Does an invoice / quick-sale line say exactly what the Price List product says (name, size AND Unit, ignoring case and blanks)?
+ * If so, a line that has its own data (ad-hoc) can safely become a normal line: nothing is lost. If not, it must keep its own data,
+ * even when its code happens to be the code of a Price List product.
+ * @param {{productName?:string, size?:string, packingType?:string}} line
+ * @param {{name?:string, size?:string, packing_type?:string, packingType?:string}|null|undefined} product
+ */
+export const matchesCatalog = (line, product) =>
+    Boolean(line && product) &&
+    sameText(line.productName, product.name) &&
+    sameText(line.size, product.size) &&
+    sameText(line.packingType, product.packing_type ?? product.packingType);
+
 /**
  * Invoice "Add Item": what would the Price List need for the line being typed? (pure; the page shows a tick-box from this
  * and `handleAddItem` acts on it — one rule for both.)

@@ -2,7 +2,7 @@
 // against a throw-away userData folder, using the real db.js + ipcHandlers.js.
 //
 //   npm run test:integration                                  → fresh empty DB (handler tests)
-//   FIXTURE_DB=docs/erp.db npm run test:integration           → also tests migration v2 on a COPY of that DB
+//   FIXTURE_DB=<copy of a real erp.db at schema v6 or later> npm run test:integration   → also checks every invoice total of that COPY (after the v7 upgrade)
 //
 // Your real database in %APPDATA% is never touched.
 const { app } = require('electron');
@@ -33,13 +33,13 @@ async function main() {
   assert.equal(db.dbError, null, 'db.js reported an error: ' + db.dbError);
   console.log(`userData: ${tmp}`);
 
-  // ─── Migration v2 (only when a fixture DB is supplied) ───
+  // ─── Real data (only when a fixture DB is supplied): every stored invoice total follows the rule ───
   if (fixture) {
-    console.log('\nMigration v2 on a copy of', path.relative(root, fixture));
+    console.log('\nReal data: a copy of', path.relative(root, fixture));
     const version = db.prepare('SELECT version FROM schema_version WHERE id = 1').get().version;
-    assert.equal(version, 4); ok('schema_version is 4');
-    const backups = fs.readdirSync(tmp).filter((f) => f.includes('.backup-v'));
-    assert.ok(backups.length >= 1); ok('permanent backup file(s) created: ' + backups.join(', '));
+    assert.equal(version, 7); ok('schema_version is 7 (a v6 copy was upgraded by db.js at start-up)');
+    const backups = fs.readdirSync(tmp).filter((f) => f.includes('.backup-v7-'));
+    assert.equal(backups.length, 1); ok('the permanent v7 backup was created: ' + backups.join(', '));
 
     const invoices = db.prepare('SELECT invoice_id, packing, freight, riksha, grand_total, status FROM invoices').all();
     const itemsStmt = db.prepare('SELECT quantity, selling_price FROM invoice_items WHERE invoice_id = ?');

@@ -79,6 +79,7 @@ app.whenReady().then(async () => {
   try {
     db.prepare("INSERT INTO customers (customer_id, name, address, mobile) VALUES ('AGS-C-1', 'Cust One', 'Pune', '9999999999')").run();
     await seed('products:create', { code: 'RICE-1KG', name: 'Rice', size: '1 Kg', packing_type: 'Pc', cost_price: 40, selling_price: 50 });
+    await seed('products:create', { code: 'coffee-cup-medium', name: 'Coffee Cup', size: 'Medium', packing_type: 'Kg', cost_price: 5, selling_price: 20 });
     const price = () => one("SELECT selling_price s, packing_type u, cost_price c FROM products WHERE code = 'RICE-1KG'");
 
     await win.loadFile(path.join(tmp, 'page.html')); win.focus();
@@ -151,9 +152,45 @@ app.whenReady().then(async () => {
     assert.deepEqual([lines[4].is_temporary, lines[4].product_name, lines[4].product_size, lines[4].packing_type, lines[4].selling_price], [1, 'Coffee Cup', 'Large', 'Pc', 15], 'line 5: ad-hoc');
     const got = (await seed('invoices:get', inv.invoice_id)).items || (await seed('invoices:get', inv.invoice_id)).invoice?.items;
     assert.ok(got, 'invoices:get returns items'); assert.equal(got.find((i) => i.is_temporary === 1 && i.product_code === 'RICE-1KG').packing_type, 'Kg', 'the typed Unit comes back');
-    assert.equal(one("SELECT 1 x FROM products WHERE name = 'Coffee Cup'"), undefined);
+    assert.equal(one("SELECT 1 x FROM products WHERE code = 'coffee-cup-large'"), undefined, 'the unticked one-off is not in the Price List');
     assert.equal(price().u, 'Pc');
     ok('saved invoice: normal lines at their typed rates, the Unit-only line keeps "Kg" (ad-hoc on RICE-1KG), the new product is a normal line, the unticked one-off is ad-hoc; the Price List holds only what was ticked');
+
+    // 8 ── PR #1: edit the ad-hoc line so its code becomes the code of a Price List product that says something else (Unit Kg): it KEEPS its own Unit
+    const editBtn = (i) => js(`document.querySelectorAll('button[aria-label="Edit item"]')[${i}].click()`);
+    await editBtn(4); await wait(`document.getElementById('inv-product').value === 'Coffee Cup'`, 'the ad-hoc line loaded into the form');
+    await focus('invoice-size-variant'); await key('A', ['control']); await type('Medium');
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Add Item').click()`); await sleep(500);
+    await key('S', ['control']);
+    for (let i = 0; i < 60 && !one("SELECT 1 x FROM invoice_items WHERE invoice_id = ? AND product_code = 'coffee-cup-medium'", inv.invoice_id); i++) await sleep(100);
+    const l8 = one("SELECT product_code c, is_temporary t, product_name n, product_size z, packing_type u FROM invoice_items WHERE invoice_id = ? AND product_code = 'coffee-cup-medium'", inv.invoice_id);
+    assert.deepEqual([l8.c, l8.t, l8.n, l8.z, l8.u], ['coffee-cup-medium', 1, 'Coffee Cup', 'Medium', 'Pc'], 'still ad-hoc, Unit Pc kept (the Price List product says Kg)');
+    const g8 = await seed('invoices:get', inv.invoice_id); assert.equal((g8.items || g8.invoice.items).find((i) => i.product_code === 'coffee-cup-medium').packing_type, 'Pc');
+    ok('editing an ad-hoc line so its code matches a Price List product keeps its own Unit (Pc), not the catalog\'s Kg — after save and reload');
+
+    // 9 ── PR #1: changing ONLY a line's Unit on a saved invoice counts as an unsaved change (Save button + leave warning)
+    await wait(`![...document.querySelectorAll('button')].some(b => /Save & Confirm/.test(b.textContent))`, 'a clean saved invoice');
+    await editBtn(0); await wait(`document.getElementById('inv-product').value === 'Rice'`, 'line 1 loaded');
+    await setUnit('Kg');
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Add Item').click()`); await sleep(500);
+    assert.ok(await js(`[...document.querySelectorAll('button')].some(b => /Save & Confirm/.test(b.textContent))`), 'Save & Confirm appears after a Unit-only edit');
+    const here = await path_(); await js(`window.__router.navigate(${JSON.stringify(here === '/invoice' ? '/invoice/none' : '/invoice')})`);
+    await wait(`/unsaved changes/i.test(document.body.innerText)`, 'the leave warning'); await js(`[...document.querySelectorAll('button')].find(b => /Stay on Page/.test(b.textContent)).click()`); await sleep(300);
+    assert.equal(await path_(), here, 'Stay on Page keeps the invoice');
+    ok('a Unit-only edit on a saved invoice shows Save & Confirm and the leave-page warning');
+
+    // 10 ── PR #1: "new invoice" forgets an unticked Price List box (the new product starts ticked again)
+    await focus('inv-product'); await key('A', ['control']); await type('Brand New Thing'); await sleep(250);
+    b = await box(); assert.ok(b && b.checked === true); await js(`document.getElementById('inv-pricelist-sync').click()`); await sleep(150);
+    assert.equal((await box()).checked, false);
+    // the "Estimate" menu entry while already on the invoice page: same page, reset in place (the case where the old choice used to survive)
+    await js(`window.__router.navigate('/invoice', { state: { forceNew: true, _ts: Date.now() } })`);
+    await wait(`/Creating a new one will discard them/i.test(document.body.innerText)`, 'the new-invoice confirmation');
+    await js(`[...document.querySelectorAll('[role="dialog"] button')].find(b => !/Keep Editing/.test(b.textContent)).click()`);
+    await wait(`document.getElementById('inv-product').value === '' && document.getElementById('invoice-customer-search').value === ''`, 'a blank new invoice');
+    await focus('inv-product'); await type('Another New Thing'); await sleep(250);
+    b = await box(); assert.ok(b, 'the box shows for the new product'); assert.equal(b.checked, true, 'a new invoice starts with the default (ticked), not the old unticked choice');
+    ok('starting a new invoice resets the Price List box to its default');
 
     console.log(`\nAll ${passed} checks passed.`);
     cleanup(0);

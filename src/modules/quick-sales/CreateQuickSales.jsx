@@ -142,6 +142,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                         <input
                             ref={productNameInputRef}
                             type="text"
+                            maxLength={200}
                             value={newItem.productName}
                             onFocus={() => { setShowProdDropdown(true); setHighlightedIndex(0); }}
                             onChange={(e) => {
@@ -211,6 +212,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                     <input id="createquic-size-variant"
                         ref={sizeInputRef}
                         type="text"
+                        maxLength={50}
                         value={newItem.size || ''}
                         onChange={(e) => setNewItem({ ...newItem, size: e.target.value })}
                         className="w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all"

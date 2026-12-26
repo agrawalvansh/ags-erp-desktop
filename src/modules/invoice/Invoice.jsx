@@ -25,12 +25,13 @@ import {
   capitalizeWords,
   capitalizeWordStarts,
   planPriceListSync,
+  matchesCatalog,
   ALLOWED_PACKING_TYPES,
   DEFAULT_PACKING_TYPE,
   sortProducts
 } from '../../utils/productUtils';
 import SelectDropdown from '../../components/SelectDropdown';
-import { quickSaleLinesToInvoiceItems, resolveLinesForSave, isAdhocLine } from '../../utils/quickSaleToInvoice';
+import { quickSaleLinesToInvoiceItems, resolveLinesForSave, isAdhocLine, marathiKey } from '../../utils/quickSaleToInvoice';
 // A-01: single source of truth for invoice money maths (shared with the backend)
 import { calcInvoiceTotals, lineAmount, formatAmount } from '../../../shared/invoiceTotals';
 import DateInput from '../../components/DateInput';
@@ -118,6 +119,8 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
       sellingPrice: (product.selling_price ?? product.sellingPrice ?? 0).toString(),
       packingType: product.packing_type || product.packingType || DEFAULT_PACKING_TYPE,
       originalProduct: product, // Track the originally selected product
+      adhoc: false,
+      wasTemporary: false,
     };
     setNewItem(productData);
     if (onProductSelected) {
@@ -155,6 +158,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
             <input
               ref={productNameInputRef}
               type="text"
+              maxLength={200}
               value={newItem.productName}
               onFocus={() => {
                 setShowProdDropdown(true);
@@ -178,7 +182,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                 type="button"
                 tabIndex={-1}
                 onClick={() => {
-                  setNewItem({ ...newItem, productName: '', code: '', size: '', sellingPrice: '', packingType: newItem.packingType, originalProduct: null });
+                  setNewItem({ ...newItem, productName: '', code: '', size: '', sellingPrice: '', packingType: newItem.packingType, originalProduct: null, adhoc: false, wasTemporary: false });
                   onResetPriceListChoice();
                   productNameInputRef.current?.focus();
                 }}
@@ -241,6 +245,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
           <input id="invoice-size-variant"
             ref={sizeInputRef}
             type="text"
+            maxLength={50}
             value={newItem.size || ''}
             onChange={(e) => setNewItem({ ...newItem, size: e.target.value })}
             className="w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all"
@@ -421,6 +426,8 @@ const Invoice = () => {
   });
   const [total, setTotal] = useState(0);
   const [products, setProducts] = useState([]);
+  // true once the Price List request has ANSWERED (also with an empty list): an empty Price List is not an unloaded one
+  const [productsLoaded, setProductsLoaded] = useState(false);
   // "Update Price List" / "Add to Price List" tick-box next to the rate. `null` = the user has not touched it: the default is
   // ticked for a NEW product and unticked for an existing one. The choice belongs to the kind of decision it was made for, so it
   // falls back to the default by itself when the situation changes.
@@ -533,10 +540,17 @@ const Invoice = () => {
       if (curr.code !== orig.product_code) return true;
       if (parseFloat(curr.quantity) !== parseFloat(orig.quantity)) return true;
       if (parseFloat(curr.sellingPrice) !== parseFloat(orig.selling_price)) return true;
+      // a line's own data (2.8.0): is it ad-hoc (a line copied from a quick sale is ad-hoc by rule, a saved one has the flag) and, for an
+      // ad-hoc line, its Unit / name / size as saved. A NORMAL line stores none of them (its Unit follows the Price List).
+      const currAdhoc = isAdhocLine(curr, products);
+      if (currAdhoc !== (orig.is_temporary === 1)) return true;
+      // (text is compared the way the backend stores it: blanks collapsed, trimmed — a name typed with a trailing blank is not a change)
+      const tidy = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+      if (currAdhoc && (tidy(curr.packingType) !== tidy(orig.packing_type) || tidy(curr.productName) !== tidy(capitalizeWordStarts(orig.product_name || '')) || tidy(curr.size) !== tidy(orig.size))) return true;
     }
 
     return false;
-  }, [isNewInvoice, customerId, sourceQsId, invoiceItems, originalInvoiceData, remark, invoiceDate, packing, freight, riksha, paymentDueDays, invoiceTime, isPrivateNote]);
+  }, [isNewInvoice, customerId, sourceQsId, invoiceItems, products, originalInvoiceData, remark, invoiceDate, packing, freight, riksha, paymentDueDays, invoiceTime, isPrivateNote]);
 
   // Backward compatibility - keep hasUnsavedChanges for navigation blocker
   const hasUnsavedChanges = useCallback(() => {
@@ -552,6 +566,7 @@ const Invoice = () => {
   // Reset invoice state to blank
   const resetInvoiceState = useCallback(async () => {
     setInvoiceItems([]);
+    setPriceListChoice(null);
     setNewItem({
       code: '',
       productName: '',
@@ -694,6 +709,7 @@ const Invoice = () => {
         ]);
         setCustomers(customersData);
         setProducts(productsData);
+        setProductsLoaded(true);
       } catch (err) {
         console.error('Error fetching initial data:', err);
       }
@@ -967,7 +983,15 @@ const Invoice = () => {
       // An ad-hoc line stays ad-hoc: its own name / size / packing, and NO write to the Price List. The code follows name + size;
       // if that code now names a Price List product the line simply becomes a normal line pointing at it.
       productCode = generateProductCode(newItem.productName, newItem.size);
-      ownData = !products.some(p => p.code === productCode);
+      ownData = true;
+    }
+
+    // A line that has its OWN data (an ad-hoc line, or a hand-typed quick-sale line) keeps it even when its code is the code of a Price List
+    // product — unless it says exactly what that product says (then nothing is lost), or the box was ticked (the Price List itself is updated).
+    const boxTicked = (plan.kind === 'update' || plan.kind === 'create') && wantsPriceList;
+    const codeProduct = products.find(p => p.code === productCode);
+    if (!boxTicked && codeProduct && (newItem.adhoc || newItem.wasTemporary)) {
+      ownData = !matchesCatalog({ productName: lineName, size: lineSize, packingType: newItem.packingType }, codeProduct);
     }
 
     const newInvoiceItem = {
@@ -1022,6 +1046,8 @@ const Invoice = () => {
     // One that keeps the code of a real product (a one-off Unit) is compared like a normal line.
     const originalProduct = products.find(p => p.code === item.code) || null;
     const adhoc = !originalProduct && isAdhocLine(item, products);
+    // remember that this line carries its own data: a matching code alone must not turn it into a catalog line (see handleAddItem)
+    const wasTemporary = isAdhocLine(item, products);
     setPriceListChoice(null);
     setNewItem({
       code: item.code,
@@ -1032,6 +1058,7 @@ const Invoice = () => {
       sellingPrice: item.sellingPrice,
       originalProduct: originalProduct,
       adhoc,
+      wasTemporary,
     });
     setEditIndex(index);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1205,7 +1232,7 @@ const Invoice = () => {
     // line with its own name / size / packing — the Price List is not touched; the backend deletes the quick sale in the same transaction.
     // (A normal invoice sends the same plain lines as before; a saved ad-hoc line keeps its flag when the invoice is edited.)
     const fromQs = !currentInvoiceId && sourceQsId ? sourceQsId : '';
-    if (fromQs && products.length === 0) {
+    if (fromQs && !productsLoaded) {
       toast.error('The Price List is not loaded yet — try again in a moment.');
       return;
     }
@@ -1431,7 +1458,7 @@ const Invoice = () => {
       customerId,
       address,
       mobileNo,
-      invoiceItems,
+      invoiceItems: invoiceItems.map((i) => ({ ...i, marathiKey: marathiKey(i, products) })),
       total,
       packing,
       freight,
@@ -1454,8 +1481,10 @@ const Invoice = () => {
     if (printMarathi) {
       // an ad-hoc line has no Price List product: it is transliterated from its own name below (step 2), never looked up by its code.
       // (An ad-hoc line that keeps the code of a real product — a one-off Unit — still uses that product's Marathi name.)
+      // Names are kept per marathiKey: the code for a normal line (and for an ad-hoc line that equals its Price List product), a key of its own
+      // for any other ad-hoc line — so two different items that share a code can never print each other's Marathi name.
       const codes = invoiceItems
-        .filter(i => !isAdhocLine(i, products) || products.some(p => p.code === (i.code || i.product_code)))
+        .filter(i => marathiKey(i, products) === (i.code || i.product_code))
         .map(i => i.code || i.product_code).filter(Boolean);
       setIsTranslating(true);
       try {
@@ -1486,7 +1515,7 @@ const Invoice = () => {
         // Step 2: Fallback for items whose codes have no Marathi name yet
         // (e.g. products not in DB, or DB transliteration failed silently)
         for (const item of invoiceItems) {
-          const code = item.code || item.product_code;
+          const code = marathiKey(item, products);
           if (!code || allNames[code]) continue; // already have name
 
           const name = item.productName;
@@ -1892,8 +1921,8 @@ const Invoice = () => {
                     <td className="px-4 py-3 text-sm text-[#0F172A] font-medium" style={{ maxWidth: '200px', wordWrap: 'break-word', whiteSpace: 'normal' }}>
                       <span className="print:hidden">{item.productName}</span>
                       <span className="hidden print:inline">
-                        {printMarathi && marathiNames[item.code || item.product_code]
-                          ? marathiNames[item.code || item.product_code]
+                        {printMarathi && marathiNames[marathiKey(item, products)]
+                          ? marathiNames[marathiKey(item, products)]
                           : item.productName}
                       </span>
                     </td>

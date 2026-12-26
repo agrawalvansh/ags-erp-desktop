@@ -12,7 +12,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ags-qs2inv-'));
 const entry = path.join(tmp, 'entry.js');
 fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(root, 'src/utils/quickSaleToInvoice.js').replace(/\\/g, '/'))};`);
 esbuild.buildSync({ entryPoints: [entry], outfile: path.join(tmp, 'bundle.cjs'), bundle: true, platform: 'node', format: 'cjs', logLevel: 'error' });
-const { quickSaleLinesToInvoiceItems, resolveLinesForSave, isAdhocLine } = require(path.join(tmp, 'bundle.cjs'));
+const { quickSaleLinesToInvoiceItems, resolveLinesForSave, isAdhocLine, marathiKey } = require(path.join(tmp, 'bundle.cjs'));
 const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\r\n/g, '\n');
 
 const qs = {
@@ -27,7 +27,7 @@ const qs = {
 test('quick-sale lines become invoice lines: names, size, packing, 3-decimal quantity / rate, exact amount — and NO customer data', () => {
   const out = quickSaleLinesToInvoiceItems(qs);
   assert.equal(out.length, 3);
-  assert.deepEqual(out[0], { code: 'rice-1kg', product_code: 'rice-1kg', productName: 'Rice', size: '1 Kg', quantity: '2.500', packingType: 'Pc', sellingPrice: '55.000', amount: '137.500', fromQs: true });
+  assert.deepEqual(out[0], { code: 'rice-1kg', product_code: 'rice-1kg', productName: 'Rice', size: '1 Kg', quantity: '2.500', packingType: 'Pc', sellingPrice: '55.000', amount: '137.500', fromQs: true, qsTemporary: false });
   assert.equal(out[1].productName, 'Soap-bar', 'a typed name keeps its hyphen (only the first letter of a word is capitalised)'); assert.equal(out[1].quantity, '3.000'); assert.equal(out[1].amount, '90.000');
   assert.deepEqual([out[2].code, out[2].productName, out[2].size, out[2].packingType, out[2].sellingPrice], [null, 'Named By Join', '5 L', 'Box', '99.500']);
   for (const line of out) assert.ok(!Object.keys(line).some((k) => /customer|buyer|mobile|address/i.test(k)), 'no customer field on a line');
@@ -144,4 +144,49 @@ test('Quick Sale page: the Convert button is only in the saved + clean branch, t
   assert.ok(dlg.includes('are copied to a new invoice (estimate)'), 'the popup says what is copied');
   assert.ok(!/not<\/span> copied|deleted automatically|Price List is not changed/.test(dlg), 'the popup is short: no explanatory paragraphs');
   assert.ok(page.includes('if (showForceNewModal || showDeleteModal || showConvertModal) return;') && page.includes('[showForceNewModal, showDeleteModal, showConvertModal]'), 'Ctrl+S ignored while the popup is open');
+});
+
+// ── review follow-ups (PR #1): a hand-typed quick-sale line whose code is the code of a Price List product ──
+const qsRow = (o) => ({ product_code: 'rice-1kg', product_name: 'Rice', product_size: '1 Kg', packing_type: 'Pc', quantity: 1, selling_price: 55, is_temporary: 0, ...o });
+
+test('quickSaleLinesToInvoiceItems carries the hand-typed flag (qsTemporary) — a picked line is not marked', () => {
+  const [picked, typed] = quickSaleLinesToInvoiceItems({ items: [qsRow({ is_temporary: 0 }), qsRow({ is_temporary: 1 })] });
+  assert.equal(picked.qsTemporary, false); assert.equal(typed.qsTemporary, true);
+});
+
+test('hand-typed quick-sale line with the SAME code as a Price List product: ad-hoc when it says something else (Unit / name / size), a normal line when it says exactly the same', () => {
+  const [differentUnit, sameText, differentName, differentSize, picked] = quickSaleLinesToInvoiceItems({ items: [
+    qsRow({ is_temporary: 1, packing_type: 'Box' }), qsRow({ is_temporary: 1 }), qsRow({ is_temporary: 1, product_name: 'Rice special' }),
+    qsRow({ is_temporary: 1, product_size: '2 Kg' }), qsRow({ is_temporary: 0, packing_type: 'Box' })] });
+  const lines = resolveLinesForSave([differentUnit, sameText, differentName, differentSize, picked], catalog);
+  assert.deepEqual([lines[0].is_temporary, lines[0].packing_type, lines[0].product_code], [1, 'Box', 'rice-1kg'], 'Unit Box is kept, not replaced by the Price List Pc');
+  assert.equal(lines[1].is_temporary, undefined, 'equal to the Price List product: normal line, nothing is lost');
+  assert.equal(lines[2].is_temporary, 1); assert.equal(lines[2].product_name, 'Rice Special');
+  assert.equal(lines[3].is_temporary, 1); assert.equal(lines[3].product_size, '2 Kg');
+  assert.equal(lines[4].is_temporary, undefined, 'a line picked from the Price List (not hand-typed) stays normal');
+  assert.equal(isAdhocLine({ fromQs: true, qsTemporary: true, code: 'rice-1kg', productName: ' RICE ', size: '1 kg', packingType: 'pc' }, catalog), false, 'case and blanks do not matter');
+});
+
+test('marathiKey: the code for normal lines and for ad-hoc lines equal to their Price List product; an own key for any other ad-hoc line (two items with one code never share a name)', () => {
+  assert.equal(marathiKey(invLine({ code: 'rice-1kg', productName: 'Rice' }), catalog), 'rice-1kg');
+  assert.equal(marathiKey(invLine({ isTemporary: true, code: 'rice-1kg', productName: 'Rice', size: '1 Kg', packingType: 'Pc' }), catalog), 'rice-1kg');
+  const a = marathiKey(invLine({ isTemporary: true, code: 'rice-1kg', productName: 'Rice Special', size: '1 Kg' }), catalog);
+  assert.notEqual(a, 'rice-1kg'); assert.match(a, /^adhoc:rice-1kg:rice special$/);
+  assert.match(marathiKey(invLine({ isTemporary: true, code: 'x-new', productName: '  X   New ' }), catalog), /^adhoc:x-new:x new$/);
+  assert.equal(marathiKey(invLine({ fromQs: true, code: 'gone', productName: 'Gone' }), catalog), 'adhoc:gone:gone');
+});
+
+test('Invoice page source guards (PR #1): new invoice clears the Price List choice; unsaved-change check sees Unit / ad-hoc data; an empty Price List is not "unloaded"; an edited ad-hoc line keeps its data', () => {
+  const inv = read('src/modules/invoice/Invoice.jsx');
+  const reset = inv.slice(inv.indexOf('const resetInvoiceState'), inv.indexOf('setSourceQsId(\'\');'));
+  assert.ok(reset.includes('setPriceListChoice(null)'), 'resetInvoiceState clears the Price List choice');
+  const dirty = inv.slice(inv.indexOf('const isDirty = useMemo'), inv.indexOf('const hasUnsavedChanges'));
+  assert.ok(dirty.includes('curr.packingType') && dirty.includes('isAdhocLine(curr, products)') && dirty.includes('orig.is_temporary'), 'isDirty compares the ad-hoc status (a copied line is ad-hoc by rule) and its Unit / name / size');
+  assert.ok(inv.includes('fromQs && !productsLoaded') && !inv.includes('fromQs && products.length === 0'), 'the conversion guard waits for the answer, not for a non-empty list');
+  assert.ok(inv.includes('setProductsLoaded(true)'));
+  const add = inv.slice(inv.indexOf('const handleAddItem'), inv.indexOf('const handleEditItem'));
+  assert.ok(add.includes('matchesCatalog(') && add.includes('newItem.wasTemporary'), 'handleAddItem keeps own data unless it equals the Price List product');
+  const edit = inv.slice(inv.indexOf('const handleEditItem'), inv.indexOf('const handleDeleteItem'));
+  assert.ok(edit.includes('wasTemporary'), 'handleEditItem remembers the line was ad-hoc');
+  assert.ok(inv.includes('marathiKey(i, products)') && read('src/modules/invoice/generateInvoicePDF.js').includes('item.marathiKey'), 'Marathi names are keyed per line identity');
 });

@@ -165,6 +165,7 @@ app.whenReady().then(async () => {
     // 6b ── edit the ad-hoc line on the saved invoice: change its Size on the real screen; it stays ad-hoc, follows the new size, and the Price List is still untouched
     await js(`(() => { const b = [...document.querySelectorAll('button[aria-label="Edit item"]')][1]; b.click(); })()`);
     await wait(`document.getElementById('inv-product').value === 'Soap'`, 'the ad-hoc line loaded into the form');
+    assert.deepEqual([await val('inv-qty'), await val('inv-rate')], ['3', '30'], 'editing a line shows Qty and Rate as typed numbers, not 3.000 / 30.000');
     await focus('invoice-size-variant'); await key('A', ['control']); await type('110 g');
     await clickButton('Add Item'); await wait(`[...document.querySelectorAll('tbody tr')].some(r => /110 g/.test(r.textContent))`, 'the edited line');
     await key('S', ['control']);
@@ -242,6 +243,24 @@ app.whenReady().then(async () => {
     assert.equal(one('SELECT remark r FROM invoices WHERE invoice_id = ?', inv4.invoice_id).r, 'second save', 'the second save (an update) works');
     const l9b = one('SELECT product_code c, is_temporary t FROM invoice_items WHERE invoice_id = ?', inv4.invoice_id); assert.deepEqual([l9b.c, l9b.t], [adhocLine.c, 1], 'still ad-hoc after the second save');
     ok('real flow: type → Save → Convert on the same page; a hand-typed "Rice 1 Kg" stays an ad-hoc line (no match by name, Price List untouched), the invoice is saved and a second save (update) works');
+
+    // 10 ── PR #1: an EMPTY Price List is not an unloaded one — a quick sale of only hand-typed items converts and saves
+    await go('/quick-sales/list'); await sleep(400);
+    if (await js(`/unsaved changes/i.test(document.body.innerText)`)) await clickButton('Leave Anyway');
+    for (const p of db.prepare('SELECT code FROM products WHERE is_deleted = 0').all()) await seed('products:delete', p.code);
+    assert.equal(one('SELECT COUNT(*) c FROM products WHERE is_deleted = 0').c, 0, 'the Price List is empty');
+    const qs5 = await mkQs({ items: [{ product_code: 'tea-x', product_name: 'Tea X', product_size: '', packing_type: 'Pc', quantity: 2, selling_price: 40, is_temporary: 1 }] });
+    await go(`/quick-sales/${qs5}`); await wait(`[...document.querySelectorAll('button')].some(b => /Convert to Invoice/.test(b.textContent))`, 'the quick sale');
+    await clickButton('Convert to Invoice'); await wait(`!!document.querySelector('[role="dialog"]')`, 'popup'); await clickButton('Convert');
+    await wait(`window.__router.state.location.pathname === '/invoice' && document.body.innerText.includes('Items copied from') && [...document.querySelectorAll('tbody tr')].filter(r => !/No items added/.test(r.textContent)).length === 1`, 'the copied line');
+    await focus('invoice-customer-search'); await type('Cust One'); await wait(`document.getElementById('invoice-mobile-number').value === '9999999999'`, 'customer picked');
+    await key('S', ['control']); await wait(`!document.body.innerText.includes('Items copied from') && !/not loaded yet/i.test(document.body.innerText) && /E-[0-9]+/.test(document.body.innerText)`, 'the invoice to be saved (no "not loaded yet")');
+    const inv5 = one('SELECT * FROM invoices WHERE customer_id = ? ORDER BY rowid DESC LIMIT 1', 'AGS-C-1');
+    const l10 = one('SELECT product_code c, is_temporary t, product_name n, selling_price r FROM invoice_items WHERE invoice_id = ?', inv5.invoice_id);
+    assert.deepEqual([l10.c, l10.t, l10.n, l10.r], ['tea-x', 1, 'Tea X', 40]); assert.equal(inv5.grand_total, 80);
+    assert.equal(one('SELECT 1 x FROM quick_sales WHERE qs_id = ?', qs5), undefined, 'the quick sale is deleted');
+    assert.equal(one('SELECT COUNT(*) c FROM products WHERE is_deleted = 0').c, 0, 'the Price List is still empty');
+    ok('with an EMPTY Price List a quick sale of only hand-typed items converts and saves as an ad-hoc line (no "not loaded yet" dead end)');
 
     console.log(`\nAll ${passed} checks passed.`);
     cleanup(0);

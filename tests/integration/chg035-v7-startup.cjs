@@ -137,6 +137,16 @@ if (process.env.AGS_CHILD_DIR) {
     const filesF = listing(F);
     assert.equal(filesF.filter((f) => /^erp\.db\.backup-v7-\d+$/.test(f)).length, 1, 'a permanent backup copy is left next to the file: ' + filesF);
     assert.ok(!filesF.includes('erp.db.pre-migration'), 'the temporary copy is removed after success');
+    // the permanent backup is a real, usable v6 database: version 6, the old invoice lines identical, none of the v7 changes in it
+    const BK = mk('v7-backup'); fs.copyFileSync(path.join(F, filesF.find((f) => /^erp\.db\.backup-v7-\d+$/.test(f))), path.join(BK, 'erp.db'));
+    withDb(BK, (d) => {
+      assert.equal(d.prepare('SELECT version v FROM schema_version WHERE id = 1').get().v, 6, 'the backup still says v6');
+      assert.ok(!d.prepare('PRAGMA table_info(invoice_items)').all().some((c) => c.name === 'is_temporary'), 'the backup has the OLD invoice_items');
+      assert.ok(!d.prepare('PRAGMA table_info(quick_sales)').all().some((c) => NEW.includes(c.name)), 'the backup has no v7 quick-sale columns');
+      const kept = d.prepare('SELECT id, invoice_id, product_code, quantity, typeof(quantity) tq, selling_price, typeof(selling_price) tp FROM invoice_items ORDER BY id').all();
+      assert.ok(sameOldColumns(kept, beforeF), 'the backup holds every invoice line exactly as before (values and storage types)');
+      assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+    });
     withDb(F, (d) => {
       d.pragma('foreign_keys = ON');
       assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok'); assert.equal(d.prepare('PRAGMA foreign_key_check').all().length, 0);

@@ -8,7 +8,7 @@
 // line (`is_temporary`): it carries its own name / size / packing and the quick-sale rate, exactly like it did on the quick sale.
 // Nothing here talks to the database.
 import { lineAmount } from '../../shared/invoiceTotals';
-import { generateProductCode, capitalizeWordStarts, prettifyCodeName, DEFAULT_PACKING_TYPE } from './productUtils';
+import { generateProductCode, capitalizeWordStarts, prettifyCodeName, matchesCatalog, DEFAULT_PACKING_TYPE } from './productUtils';
 
 /**
  * Lines of a saved quick sale (the answer of `quickSales:get`) -> Invoice page lines.
@@ -35,6 +35,8 @@ export function quickSaleLinesToInvoiceItems(qs) {
       sellingPrice: rate.toFixed(3),
       amount: lineAmount(quantity, rate).toFixed(3),
       fromQs: true,
+      // the line was HAND-TYPED on the quick sale (not picked from the Price List): its code may equal a Price List product's code by chance
+      qsTemporary: row.is_temporary === 1 || row.is_temporary === true,
     };
   });
 }
@@ -42,7 +44,9 @@ export function quickSaleLinesToInvoiceItems(qs) {
 /**
  * Is this invoice line AD-HOC (not in the Price List, carries its own name / size / packing)?
  *  - a saved ad-hoc line (loaded from the invoice, or edited on this screen) has `isTemporary: true`;
- *  - a line copied from a quick sale (`fromQs`) is ad-hoc when its code is not in the Price List (never added, never revived).
+ *  - a line copied from a quick sale (`fromQs`) is ad-hoc when its code is not in the Price List (never added, never revived);
+ *  - a HAND-TYPED quick-sale line (`qsTemporary`) whose code is in the Price List stays ad-hoc when it says something different from that
+ *    product (name, size or Unit), so nothing typed is lost; when it says exactly the same, it is a normal line (nothing to lose).
  * Any other line is a normal line.
  */
 export function isAdhocLine(item, products) {
@@ -50,7 +54,22 @@ export function isAdhocLine(item, products) {
   if (item.isTemporary === true) return true;
   if (item.fromQs !== true) return false;
   const code = item.code || item.product_code || '';
-  return !(code && (Array.isArray(products) ? products : []).some((p) => p.code === code));
+  const product = code ? (Array.isArray(products) ? products : []).find((p) => p.code === code) : null;
+  if (!product) return true;
+  return item.qsTemporary === true && !matchesCatalog(item, product);
+}
+
+/**
+ * The key of a line in the Marathi-name map (and the PDF). A normal line, and an ad-hoc line that says exactly what the Price List
+ * product with its code says, use the CODE (the product's stored Marathi name). Any other ad-hoc line gets its OWN key, so two different
+ * items that happen to share a code can never print each other's Marathi name.
+ */
+export function marathiKey(item, products) {
+  const code = (item && (item.code || item.product_code)) || '';
+  if (!isAdhocLine(item, products)) return code;
+  const product = code ? (Array.isArray(products) ? products : []).find((p) => p.code === code) : null;
+  if (product && matchesCatalog(item, product)) return code;
+  return `adhoc:${code}:${String(item.productName || '').replace(/\s+/g, ' ').trim().toLowerCase()}`;
 }
 
 /**

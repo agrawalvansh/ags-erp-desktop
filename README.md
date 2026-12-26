@@ -552,7 +552,7 @@ sequenceDiagram
 |---------|------------|
 | `products:getAll` | List all active products (excludes soft-deleted) |
 | `products:create` | Create product + auto-transliterate to Marathi |
-| `invoices:create` | Create invoice + line items + auto Maal entry + optional Jama; when converting a Quick Sale also adds missing products to the Price List and deletes the quick sale (`source_qs_id`, `new_product`) in the same transaction |
+| `invoices:create` | Create invoice + line items + auto Maal entry + optional Jama. A line is a normal line (`product_code`, `quantity`, `selling_price`; the product must exist) or an **ad-hoc** line (`is_temporary` + its own `product_name`, `product_size`, `packing_type`; never added to the Price List). With `source_qs_id` the converted quick sale is deleted in the same transaction; a conversion never writes the Price List |
 | `quickSales:create` | Create a quick sale (+ optional customer name / mobile / address) |
 | `invoices:getNextId` | Next document number (counter + 1) |
 | `customers:maalGet` | Fetch single Maal entry for editing |

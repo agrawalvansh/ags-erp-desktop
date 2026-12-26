@@ -93,6 +93,6 @@ Every package was brought to the **latest stable version that works with the res
 **eslint-plugin-react-hooks 7**
 - The 79 React-Compiler hints above are the starting list for adopting the optional React Compiler (automatic memoisation) later.
 
-## What the owner should check (CHG-039 in `docs/changes.md`)
+## What the owner should check
 
 Start the app on a **copy** of `erp.db`; Quick Sale → Convert → Invoice → Save; a Marathi print; one real print on the Brother (A5 and A4); build the installer on the other laptop, install over the old version and open it; look at the icons and toasts once (new library versions).

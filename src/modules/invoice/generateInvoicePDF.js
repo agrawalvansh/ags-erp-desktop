@@ -184,7 +184,7 @@ export function generateInvoicePDF(data) {
   const tableRows = invoiceItems.map((item, index) => {
     let productName = item.productName || '';
     if (printMarathi && marathiNames) {
-      const code = item.code || item.product_code;
+      const code = item.marathiKey || item.code || item.product_code;
       if (code && marathiNames[code]) {
         productName = marathiNames[code];
       }

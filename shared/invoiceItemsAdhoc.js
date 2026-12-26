@@ -52,7 +52,10 @@ function rebuildInvoiceItemsForAdhoc(db) {
   if (before.rows > 0) {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     backup = `${db.name}.backup-v7-${stamp}`;
-    fs.copyFileSync(db.name, backup);
+    // db.js copied the file to `.pre-migration` BEFORE running any migration, so that copy is a guaranteed pre-upgrade image; this runs inside
+    // the migration transaction, where the live file could already hold part of the change. Without that copy (it could not be made) use the file.
+    const preMigration = `${db.name}.pre-migration`;
+    fs.copyFileSync(fs.existsSync(preMigration) ? preMigration : db.name, backup);
   }
 
   db.exec('DROP TABLE IF EXISTS invoice_items_rebuild');

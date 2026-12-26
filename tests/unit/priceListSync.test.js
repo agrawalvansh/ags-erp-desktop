@@ -13,7 +13,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ags-plsync-'));
 const entry = path.join(tmp, 'entry.js');
 fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(root, 'src/utils/productUtils.js').replace(/\\/g, '/'))};`);
 esbuild.buildSync({ entryPoints: [entry], outfile: path.join(tmp, 'bundle.cjs'), bundle: true, platform: 'node', format: 'cjs', logLevel: 'error' });
-const { planPriceListSync } = require(path.join(tmp, 'bundle.cjs'));
+const { planPriceListSync, matchesCatalog } = require(path.join(tmp, 'bundle.cjs'));
 const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\r\n/g, '\n');
 
 const rice = { code: 'rice-1-kg', name: 'Rice', size: '1 Kg', packing_type: 'Kg', cost_price: 40, selling_price: 55 };
@@ -83,4 +83,14 @@ test('Invoice page: the box exists, defaults are new=ticked / existing=unticked,
   assert.equal((handler.match(/products:create/g) || []).length, 1);
   assert.ok(/if \(wantsPriceList\)[\s\S]*products:update/.test(handler) || /wantsPriceList[\s\S]{0,400}products:update/.test(handler), 'products:update only when ticked');
   assert.ok(/wantsPriceList[\s\S]{0,400}products:create/.test(handler), 'products:create only when ticked');
+});
+
+test('matchesCatalog: name, size AND Unit must all be the same (case / blanks ignored); anything else keeps a line\'s own data', () => {
+  const line = (o) => ({ productName: 'Rice', size: '1 Kg', packingType: 'Kg', ...o });
+  assert.equal(matchesCatalog(line(), rice), true);
+  assert.equal(matchesCatalog(line({ productName: '  rice ', size: '1  KG', packingType: 'kg' }), rice), true);
+  assert.equal(matchesCatalog(line({ packingType: 'Pc' }), rice), false);
+  assert.equal(matchesCatalog(line({ productName: 'Rice Special' }), rice), false);
+  assert.equal(matchesCatalog(line({ size: '2 Kg' }), rice), false);
+  assert.equal(matchesCatalog(line(), null), false); assert.equal(matchesCatalog(null, rice), false);
 });

@@ -29,3 +29,22 @@ test('checkInvoiceLines: a normal line must name an existing product (a deleted 
 test('an ad-hoc line is allowed even when its code equals a Price List code (the flag wins; the join is ignored for it)', () => {
   assert.equal(checkInvoiceLines([{ product_code: 'rice', is_temporary: 1, product_name: 'Rice special' }], () => true).error, undefined);
 });
+
+test('PR #1: an over-limit hand-typed name / size / unit is REFUSED (never silently cut), on create and update alike; the limits themselves are fine', () => {
+  const ok = (o) => checkInvoiceLines([{ product_code: 'x', is_temporary: 1, product_name: 'Soap', ...o }], () => true);
+  assert.equal(ok({ product_name: 'N'.repeat(LIMITS.name), product_size: 'S'.repeat(LIMITS.size), packing_type: 'P'.repeat(LIMITS.packing) }).error, undefined);
+  assert.match(ok({ product_name: 'N'.repeat(LIMITS.name + 1) }).error, /Item 1: the name is longer than 200 characters/);
+  assert.match(ok({ product_size: 'S'.repeat(LIMITS.size + 1) }).error, /Item 1: the size is longer than 50 characters/);
+  assert.match(ok({ packing_type: 'P'.repeat(LIMITS.packing + 1) }).error, /Item 1: the unit is longer than 20 characters/);
+  assert.match(checkInvoiceLines([{ product_code: 'rice' }, { product_code: 'y', is_temporary: 1, product_name: 'N'.repeat(300) }], () => true).error, /^Item 2:/);
+  // measured after cleaning (blanks collapse), in characters, not UTF-16 units
+  assert.equal(ok({ product_name: ('N' + ' '.repeat(5)).repeat(100).trim() }).error, undefined, '199 characters after blanks collapse');
+  assert.equal(ok({ product_name: '😀'.repeat(LIMITS.name) }).error, undefined, '200 emoji are 200 characters');
+});
+
+test('PR #1: cleanText cuts by characters — an emoji is never cut in half', () => {
+  const { cleanText } = require('../../shared/customerDetails');
+  assert.equal(cleanText('ab😀cd', 3), 'ab😀'); assert.equal(cleanText('😀😀', 1), '😀'); assert.equal(cleanText('a😀', 2), 'a😀');
+  assert.equal(cleanText('x'.repeat(500), 200).length, 200); assert.equal(cleanText('  a   b ', 10), 'a b');
+  for (const s of [cleanText('😀'.repeat(7), 3), cleanText('e\u0301😀'.repeat(4), 5)]) assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s), 'no lone surrogate');
+});
