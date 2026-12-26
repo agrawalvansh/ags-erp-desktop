@@ -39,3 +39,25 @@ test('formatExact keeps decimals (up to 3) and the Indian digit grouping', async
   assert.equal(formatExact(NaN), '0');
   assert.equal(formatExact('abc'), '0');
 });
+
+test('plainNumberText fills an input box the way a person types it (no trailing .000)', async () => {
+  const { plainNumberText } = await load();
+  assert.equal(plainNumberText('1.000'), '1');
+  assert.equal(plainNumberText('2.500'), '2.5');
+  assert.equal(plainNumberText('0.125'), '0.125');
+  assert.equal(plainNumberText(4.5), '4.5');
+  assert.equal(plainNumberText('100'), '100');
+  assert.equal(plainNumberText(''), '');
+  assert.equal(plainNumberText('abc'), '');
+  assert.equal(plainNumberText(null), '');
+});
+
+test('editing a line loads Qty and Rate as plain numbers on the Invoice and Quick Sale pages (source guard)', async () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  for (const f of ['src/modules/invoice/Invoice.jsx', 'src/modules/quick-sales/CreateQuickSales.jsx']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
+    const h = src.slice(src.indexOf('const handleEditItem'), src.indexOf('const handleDeleteItem'));
+    assert.match(h, /quantity: plainNumberText\(item\.quantity\)/, f + ': Qty');
+    assert.match(h, /sellingPrice: plainNumberText\(item\.sellingPrice\)/, f + ': Rate');
+  }
+});

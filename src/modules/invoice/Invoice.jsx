@@ -5,7 +5,7 @@ import { AlertCircle } from 'lucide-react';
 import FieldError, { inputClass } from '../../components/FieldError';
 import WholeNumberInput from '../../components/WholeNumberInput';
 import RateInput from '../../components/RateInput';
-import { formatWhole, formatExact, formatRate } from '../../utils/formatMoney';
+import { formatWhole, formatExact, formatRate, plainNumberText } from '../../utils/formatMoney';
 import { Search } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import PageLoader from '../../components/PageLoader';
@@ -1053,9 +1053,9 @@ const Invoice = () => {
       code: item.code,
       productName: item.productName,
       size: item.size || '',
-      quantity: item.quantity,
+      quantity: plainNumberText(item.quantity),
       packingType: item.packingType,
-      sellingPrice: item.sellingPrice,
+      sellingPrice: plainNumberText(item.sellingPrice),
       originalProduct: originalProduct,
       adhoc,
       wasTemporary,

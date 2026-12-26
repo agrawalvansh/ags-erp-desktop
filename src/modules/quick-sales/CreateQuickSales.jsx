@@ -25,7 +25,7 @@ import {
 import WeightCalculator from '../../utils/WeightCalculator';
 import SelectDropdown from '../../components/SelectDropdown';
 import RateInput from '../../components/RateInput';
-import { formatExact, formatRate } from '../../utils/formatMoney';
+import { formatExact, formatRate, plainNumberText } from '../../utils/formatMoney';
 // CHG-011: same money rule as the Invoice (shared with the backend)
 import { calcInvoiceTotals, lineAmount, formatAmount, rateProblem } from '../../../shared/invoiceTotals';
 import DateInput from '../../components/DateInput';
@@ -600,7 +600,7 @@ const CreateQuickSale = () => {
         const originalProduct = item.code ? (products.find(p => p.code === item.code) || null) : null;
         setNewItem({
             code: item.code || '', productName: item.productName, size: item.size || '',
-            quantity: item.quantity, packingType: item.packingType, sellingPrice: item.sellingPrice,
+            quantity: plainNumberText(item.quantity), packingType: item.packingType, sellingPrice: plainNumberText(item.sellingPrice),
             originalProduct,
         });
         setEditIndex(index);
