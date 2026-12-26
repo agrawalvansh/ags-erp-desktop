@@ -169,7 +169,7 @@ export const findProductByNameAndSize = (name, size, products) => {
     return found || null;
 };
 
-const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
+export const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
  * Does an invoice / quick-sale line say exactly what the Price List product says (name, size AND Unit, ignoring case and blanks)?

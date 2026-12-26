@@ -16,7 +16,17 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ags-it-'));
 app.setPath('userData', tmp);
 
 const fixture = process.env.FIXTURE_DB ? path.resolve(root, process.env.FIXTURE_DB) : null;
-if (fixture) fs.copyFileSync(fixture, path.join(tmp, 'erp.db'));
+// A permanent backup (erp.db.backup-v7-*) is made only when start-up REBUILDS a non-empty old invoice_items table (a v6 file with invoice
+// lines). A fixture that is already v7 (no migration) or has no lines gets none: work out what to expect from the fixture BEFORE start-up.
+let expectedBackups = 0;
+if (fixture) {
+  const Database = require('better-sqlite3'); const f = new Database(fixture, { readonly: true });
+  try {
+    const rebuilt = f.prepare('PRAGMA table_info(invoice_items)').all().some((c) => c.name === 'is_temporary');
+    expectedBackups = !rebuilt && f.prepare('SELECT COUNT(*) n FROM invoice_items').get().n > 0 ? 1 : 0;
+  } finally { f.close(); }
+  fs.copyFileSync(fixture, path.join(tmp, 'erp.db'));
+}
 
 let passed = 0;
 const ok = (name) => { passed++; console.log(`  ✔ ${name}`); };
@@ -39,7 +49,7 @@ async function main() {
     const version = db.prepare('SELECT version FROM schema_version WHERE id = 1').get().version;
     assert.equal(version, 7); ok('schema_version is 7 (a v6 copy was upgraded by db.js at start-up)');
     const backups = fs.readdirSync(tmp).filter((f) => f.includes('.backup-v7-'));
-    assert.equal(backups.length, 1); ok('the permanent v7 backup was created: ' + backups.join(', '));
+    assert.equal(backups.length, expectedBackups); ok(expectedBackups ? 'the permanent v7 backup was created: ' + backups.join(', ') : 'no permanent backup (the fixture needed no invoice_items rebuild)');
 
     const invoices = db.prepare('SELECT invoice_id, packing, freight, riksha, grand_total, status FROM invoices').all();
     const itemsStmt = db.prepare('SELECT quantity, selling_price FROM invoice_items WHERE invoice_id = ?');

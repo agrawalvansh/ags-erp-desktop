@@ -170,6 +170,8 @@ test('hand-typed quick-sale line with the SAME code as a Price List product: ad-
 test('marathiKey: the code for normal lines and for ad-hoc lines equal to their Price List product; an own key for any other ad-hoc line (two items with one code never share a name)', () => {
   assert.equal(marathiKey(invLine({ code: 'rice-1kg', productName: 'Rice' }), catalog), 'rice-1kg');
   assert.equal(marathiKey(invLine({ isTemporary: true, code: 'rice-1kg', productName: 'Rice', size: '1 Kg', packingType: 'Pc' }), catalog), 'rice-1kg');
+  // same NAME, other Unit / size: the product's stored Marathi name is reused (it belongs to the name; also works offline)
+  assert.equal(marathiKey(invLine({ isTemporary: true, code: 'rice-1kg', productName: ' rice ', size: '5 Kg', packingType: 'Box' }), catalog), 'rice-1kg');
   const a = marathiKey(invLine({ isTemporary: true, code: 'rice-1kg', productName: 'Rice Special', size: '1 Kg' }), catalog);
   assert.notEqual(a, 'rice-1kg'); assert.match(a, /^adhoc:rice-1kg:rice special$/);
   assert.match(marathiKey(invLine({ isTemporary: true, code: 'x-new', productName: '  X   New ' }), catalog), /^adhoc:x-new:x new$/);
@@ -182,6 +184,7 @@ test('Invoice page source guards (PR #1): new invoice clears the Price List choi
   assert.ok(reset.includes('setPriceListChoice(null)'), 'resetInvoiceState clears the Price List choice');
   const dirty = inv.slice(inv.indexOf('const isDirty = useMemo'), inv.indexOf('const hasUnsavedChanges'));
   assert.ok(dirty.includes('curr.packingType') && dirty.includes('isAdhocLine(curr, products)') && dirty.includes('orig.is_temporary'), 'isDirty compares the ad-hoc status (a copied line is ad-hoc by rule) and its Unit / name / size');
+  assert.ok(dirty.includes('tidyName') && dirty.includes('.toLowerCase()'), 'names are compared without case (a non-Latin name such as "чай" is not capitalised by the add box but is by the loader)');
   assert.ok(inv.includes('fromQs && !productsLoaded') && !inv.includes('fromQs && products.length === 0'), 'the conversion guard waits for the answer, not for a non-empty list');
   assert.ok(inv.includes('setProductsLoaded(true)'));
   const add = inv.slice(inv.indexOf('const handleAddItem'), inv.indexOf('const handleEditItem'));

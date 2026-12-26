@@ -546,7 +546,8 @@ const Invoice = () => {
       if (currAdhoc !== (orig.is_temporary === 1)) return true;
       // (text is compared the way the backend stores it: blanks collapsed, trimmed — a name typed with a trailing blank is not a change)
       const tidy = (v) => String(v || '').replace(/\s+/g, ' ').trim();
-      if (currAdhoc && (tidy(curr.packingType) !== tidy(orig.packing_type) || tidy(curr.productName) !== tidy(capitalizeWordStarts(orig.product_name || '')) || tidy(curr.size) !== tidy(orig.size))) return true;
+      const tidyName = (v) => tidy(v).toLowerCase();   // capital letters are display only (and differ for non-Latin letters): never a change
+      if (currAdhoc && (tidy(curr.packingType) !== tidy(orig.packing_type) || tidyName(curr.productName) !== tidyName(orig.product_name) || tidy(curr.size) !== tidy(orig.size))) return true;
     }
 
     return false;

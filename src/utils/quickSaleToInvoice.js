@@ -8,7 +8,7 @@
 // line (`is_temporary`): it carries its own name / size / packing and the quick-sale rate, exactly like it did on the quick sale.
 // Nothing here talks to the database.
 import { lineAmount } from '../../shared/invoiceTotals';
-import { generateProductCode, capitalizeWordStarts, prettifyCodeName, matchesCatalog, DEFAULT_PACKING_TYPE } from './productUtils';
+import { generateProductCode, capitalizeWordStarts, prettifyCodeName, matchesCatalog, sameText, DEFAULT_PACKING_TYPE } from './productUtils';
 
 /**
  * Lines of a saved quick sale (the answer of `quickSales:get`) -> Invoice page lines.
@@ -60,15 +60,15 @@ export function isAdhocLine(item, products) {
 }
 
 /**
- * The key of a line in the Marathi-name map (and the PDF). A normal line, and an ad-hoc line that says exactly what the Price List
- * product with its code says, use the CODE (the product's stored Marathi name). Any other ad-hoc line gets its OWN key, so two different
- * items that happen to share a code can never print each other's Marathi name.
+ * The key of a line in the Marathi-name map (and the PDF). A normal line, and an ad-hoc line with the SAME NAME as the Price List product with
+ * its code (its Unit / size may differ: the stored Marathi name belongs to the name), use the CODE and so the product's stored Marathi name
+ * (also offline). Any other ad-hoc line gets its OWN key, so two different items that happen to share a code can never print each other's name.
  */
 export function marathiKey(item, products) {
   const code = (item && (item.code || item.product_code)) || '';
   if (!isAdhocLine(item, products)) return code;
   const product = code ? (Array.isArray(products) ? products : []).find((p) => p.code === code) : null;
-  if (product && matchesCatalog(item, product)) return code;
+  if (product && sameText(item.productName, product.name)) return code;
   return `adhoc:${code}:${String(item.productName || '').replace(/\s+/g, ' ').trim().toLowerCase()}`;
 }
 
