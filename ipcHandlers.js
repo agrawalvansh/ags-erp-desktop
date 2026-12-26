@@ -8,6 +8,7 @@
 
 const { calcInvoiceTotals, validateInvoiceMoney, rateProblem, toMilli, computeInvoiceStatus } = require('./shared/invoiceTotals');
 const { cleanCustomerDetails } = require('./shared/customerDetails');
+const { checkInvoiceLines } = require('./shared/invoiceLineMeta');
 
 // Orders (customer + supplier): never save a zero/negative/non-numeric quantity, rate or advance.
 // (Rates may carry up to 2 decimals — CHG-027; advances are whole rupees on the screens; quantity keeps up to 3 decimals.)
@@ -509,6 +510,14 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
   // -----------------------
 
 
+  // Invoice lines (2.8.0): the one INSERT for create and update. A normal line stores '' / 0 in the last four columns.
+  // (prepared when a handler runs, not at registration: a file with a schema problem must reach the start-up error dialog, not crash here)
+  const prepareInsertInvoiceItem = () => db.prepare(
+    'INSERT INTO invoice_items (invoice_id, product_code, quantity, selling_price, product_name, product_size, packing_type, is_temporary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  )
+  // a soft-deleted product counts: old invoices keep pointing at products that were deleted later
+  const productExists = (code) => !!db.prepare('SELECT 1 FROM products WHERE code = ?').get(code)
+
   // Helper to get next invoice id - ONLY PREVIEWS, does NOT consume the number
   ipcMain.handle('invoices:getNextId', wrap(() => {
     const seq = db.prepare("SELECT last_number FROM document_sequences WHERE doc_type = 'invoice'").get();
@@ -519,12 +528,17 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     const header = db.prepare('SELECT * FROM invoices WHERE invoice_id = ?').get(invoice_id)
     if (!header) return { error: 'Invoice not found' }
 
+    // An ad-hoc line (2.8.0, is_temporary = 1) has no Price List product: it brings its own name / size / packing, and the join
+    // is ignored for it even if a product with the same code appears in the Price List later.
     const items = db.prepare(`
-      SELECT ii.invoice_id, ii.product_code, ii.quantity, ii.selling_price,
-             p.name AS product_name, p.size AS size, p.packing_type AS packing_type
+      SELECT ii.invoice_id, ii.product_code, ii.quantity, ii.selling_price, ii.is_temporary,
+             CASE WHEN ii.is_temporary = 1 THEN ii.product_name ELSE p.name END AS product_name,
+             CASE WHEN ii.is_temporary = 1 THEN ii.product_size ELSE p.size END AS size,
+             CASE WHEN ii.is_temporary = 1 THEN ii.packing_type ELSE p.packing_type END AS packing_type
       FROM invoice_items ii
       LEFT JOIN products p ON p.code = ii.product_code
       WHERE ii.invoice_id = ?
+      ORDER BY ii.id
     `).all(invoice_id)
 
     // Fetch ALL payments linked to this invoice
@@ -563,6 +577,9 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
     const moneyError = validateInvoiceMoney({ items, packing, freight, riksha })
     if (moneyError) return { error: moneyError }
+    // 2.8.0: the foreign key to products is gone — a normal line must name a product that exists, an ad-hoc line needs a name
+    const lineCheck = checkInvoiceLines(items, productExists)
+    if (lineCheck.error) return { error: lineCheck.error }
     // A-01: backend is authoritative — lines kept to 3 decimals, rounded ONCE to a whole rupee
     const { grandTotal } = calcInvoiceTotals({ items, packing, freight, riksha })
 
@@ -570,6 +587,7 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
     const previous = db.prepare('SELECT customer_id FROM invoices WHERE invoice_id = ?').get(invoice_id)
     if (!previous) return { error: 'Invoice not found' }
 
+    const insertInvoiceItem = prepareInsertInvoiceItem()
     const updateTxn = db.transaction(() => {
       db.prepare(`
         UPDATE invoices
@@ -584,11 +602,9 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
       )
 
       db.prepare('DELETE FROM invoice_items WHERE invoice_id = ?').run(invoice_id)
-      const insertItem = db.prepare(
-        'INSERT INTO invoice_items (invoice_id, product_code, quantity, selling_price) VALUES (?, ?, ?, ?)'
-      )
-      for (const it of items) {
-        insertItem.run(invoice_id, it.product_code, it.quantity, it.selling_price)
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i], m = lineCheck.metas[i]
+        insertInvoiceItem.run(invoice_id, it.product_code, it.quantity, it.selling_price, m.product_name, m.product_size, m.packing_type, m.is_temporary)
       }
 
       const publicRemark = is_private_note ? '' : remark
@@ -822,21 +838,15 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
 
     const moneyError = validateInvoiceMoney({ items, packing, freight, riksha })
     if (moneyError) return { error: moneyError }
-    // A line may bring the data of a product that does not exist yet (a hand-typed Quick Sale item): { name, size, packing_type }.
-    // It is only used when no product with that code exists — an existing product is NEVER changed by this (see createTxn).
-    for (let i = 0; i < items.length; i++) {
-      const np = items[i].new_product
-      if (np === undefined || np === null) continue
-      if (typeof np !== 'object' || typeof np.name !== 'string' || !np.name.trim()) return { error: `Item ${i + 1}: the new product needs a name` }
-    }
+    // 2.8.0: a line is either a normal line (its product must exist) or an ad-hoc line (is_temporary: its own name / size / packing, never
+    // added to the Price List — the Price List is not touched by this handler in any way)
+    const lineCheck = checkInvoiceLines(items, productExists)
+    if (lineCheck.error) return { error: lineCheck.error }
     const sourceQs = typeof source_qs_id === 'string' && source_qs_id.trim() ? source_qs_id.trim() : null
     // A-01: backend is authoritative — lines kept to 3 decimals, rounded ONCE to a whole rupee
     const { grandTotal } = calcInvoiceTotals({ items, packing, freight, riksha })
 
-    const insertItemStmt = db.prepare(
-      'INSERT INTO invoice_items (invoice_id, product_code, quantity, selling_price) VALUES (?, ?, ?, ?)'
-    )
-
+    const insertInvoiceItem = prepareInsertInvoiceItem()
     const createTxn = db.transaction(() => {
       db.prepare("UPDATE document_sequences SET last_number = last_number + 1 WHERE doc_type = 'invoice'").run()
       const seq = db.prepare("SELECT last_number FROM document_sequences WHERE doc_type = 'invoice'").get()
@@ -852,26 +862,9 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
         grandTotal, invoice_time, is_private_note ? 1 : 0, payment_due_days
       )
 
-      // Missing products are created first (the line has a foreign key to products). An existing product is left exactly as it is
-      // (name, size, price, cost): only a soft-deleted one is brought back. Nothing here can overwrite the Price List.
-      let productsCreated = 0
-      for (const it of items) {
-        const np = it.new_product
-        if (!np) continue
-        const have = db.prepare('SELECT is_deleted FROM products WHERE code = ?').get(it.product_code)
-        if (!have) {
-          db.prepare(`INSERT INTO products (code, name, size, packing_type, cost_price, selling_price, is_deleted, updated_at)
-                      VALUES (?, ?, ?, ?, 0, ?, 0, ?)`)
-            .run(it.product_code, np.name.trim(), typeof np.size === 'string' ? np.size.trim() : '',
-              typeof np.packing_type === 'string' ? np.packing_type.trim() : '', it.selling_price, new Date().toISOString())
-          productsCreated++
-        } else if (have.is_deleted) {
-          db.prepare('UPDATE products SET is_deleted = 0 WHERE code = ?').run(it.product_code)
-        }
-      }
-
-      for (const it of items) {
-        insertItemStmt.run(invoice_id, it.product_code, it.quantity, it.selling_price)
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i], m = lineCheck.metas[i]
+        insertInvoiceItem.run(invoice_id, it.product_code, it.quantity, it.selling_price, m.product_name, m.product_size, m.packing_type, m.is_temporary)
       }
 
       const publicRemark = is_private_note ? '' : remark
@@ -903,13 +896,13 @@ module.exports = function registerIpcHandlers(ipcMain, db) {
         qsDeleted = db.prepare('DELETE FROM quick_sales WHERE qs_id = ?').run(sourceQs).changes > 0
       }
 
-      return { invoice_id, qsDeleted, productsCreated }
+      return { invoice_id, qsDeleted }
     })
 
-    const { invoice_id, qsDeleted, productsCreated } = createTxn()
+    const { invoice_id, qsDeleted } = createTxn()
     // Recalculate status after creation (handles initial payment)
     recalculateInvoiceStatus(invoice_id)
-    return { success: true, invoice_id, qs_deleted: qsDeleted, products_created: productsCreated }
+    return { success: true, invoice_id, qs_deleted: qsDeleted }
   }));
 
 

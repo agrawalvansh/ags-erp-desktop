@@ -38,3 +38,13 @@ export const formatExact = (value) => {
   if (!Number.isFinite(n) || n === 0) return '0'; // also turns -0 into 0
   return n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
 };
+
+/**
+ * A number as the text a person would TYPE it, for filling an input box (e.g. when a line is loaded back for editing):
+ * the lines are kept as fixed 3-decimal text ("1.000", "2.500") for exact maths, but the box should show 1 and 2.5.
+ * "1.000" -> "1" · "2.500" -> "2.5" · "0.125" -> "0.125" · "" / "abc" / null -> ""
+ */
+export const plainNumberText = (value) => {
+  const n = parseFloat(value);
+  return Number.isFinite(n) ? String(n) : '';
+};

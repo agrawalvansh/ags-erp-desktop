@@ -141,10 +141,19 @@ if (cmpPath) {
     .filter((t) => n(before, t) !== n(db, t)).map((t) => `${t}: ${n(before, t)} → ${n(db, t)}`);
   check(cntBad.length > 0, 'No rows added or lost', cntBad);
   const hash = (d, t, cols) => crypto.createHash('sha256').update(JSON.stringify(d.prepare(`SELECT ${cols} FROM ${t} ORDER BY rowid`).all())).digest('hex');
-  const same = [['invoice_items', '*'], ['invoices', 'invoice_id, customer_id, invoice_date, remark, packing, freight, riksha, invoice_time'], ['quick_sale_items', '*'], ['products', 'code, name, size, cost_price, selling_price, packing_type, is_deleted'],
+  // invoice_items: the 2.8.0 migration v7 added four ad-hoc columns, so compare the columns the BEFORE copy has (the new ones are checked below)
+  const same = [['invoice_items', 'id, invoice_id, product_code, quantity, selling_price'], ['invoices', 'invoice_id, customer_id, invoice_date, remark, packing, freight, riksha, invoice_time'], ['quick_sale_items', '*'], ['products', 'code, name, size, cost_price, selling_price, packing_type, is_deleted'],
     ['customer_order_items', '*'], ['supplier_order_items', '*'], ['supplier_maal_account', '*'], ['supplier_jama_account', '*'], ['suppliers', '*'], ['customers', '*']];
   const changedTables = same.filter(([t, c]) => hash(before, t, c) !== hash(db, t, c)).map(([t, c]) => `${t} (${c === '*' ? 'any column' : 'rate / charge / master columns'}) differs from the source`);
   check(changedTables.length > 0, 'Frozen data identical to the source (line items, rates, packing, quick-sale lines, products, supplier side)', changedTables);
+  // 2.8.0 migration v7: invoice_items has the four ad-hoc columns, lost its foreign key to products, and every line that existed before is still a NORMAL line
+  const iiCols = db.prepare('PRAGMA table_info(invoice_items)').all().map((c) => c.name);
+  const iiMissing = ['product_name', 'product_size', 'packing_type', 'is_temporary'].filter((c) => !iiCols.includes(c));
+  const iiFk = db.prepare('PRAGMA foreign_key_list(invoice_items)').all().map((f) => f.table);
+  const iiBad = iiMissing.length ? [`missing columns: ${iiMissing.join(', ')}`] : [];
+  if (iiFk.includes('products')) iiBad.push('still has a foreign key to products');
+  if (!iiMissing.length) { const n = db.prepare("SELECT COUNT(*) c FROM invoice_items WHERE is_temporary != 0 OR product_name != '' OR product_size != '' OR packing_type != ''").get().c; if (n) iiBad.push(`${n} line(s) are flagged ad-hoc although they existed before the upgrade`); }
+  check(iiBad.length > 0, 'invoice_items rebuilt by migration v7 (ad-hoc columns, no products foreign key, old lines still normal)', iiBad);
   // ledger rows: only an invoice's OWN row (same customer + number) may change, and by ≤ ₹0.50
   const bInv = Object.fromEntries(bq('SELECT invoice_id, customer_id FROM invoices').map((r) => [r.invoice_id, r.customer_id]));
   const aLedger = Object.fromEntries(q('SELECT id, customer_id, maal_invoice_no n, maal_amount a, maal_date, maal_remark FROM customer_maal_account').map((r) => [r.id, r]));

@@ -119,11 +119,11 @@ export function generateInvoicePDF(data) {
   let leftY = y;
   let rightY = y;
 
-  // LEFT: Bill To
+  // LEFT: To (the customer)
   setDefaultFont('bold');
   doc.setFontSize(L.caption);   // same size and colour as "ESTIMATE DETAILS" and as the Quick Sale captions (bigger and black since 2.8.0)
   doc.setTextColor(...black);
-  doc.text('BILL TO', leftColX, leftY);
+  doc.text('TO', leftColX, leftY);
   leftY += 4;
 
   setDefaultFont('bold');
@@ -184,7 +184,7 @@ export function generateInvoicePDF(data) {
   const tableRows = invoiceItems.map((item, index) => {
     let productName = item.productName || '';
     if (printMarathi && marathiNames) {
-      const code = item.code || item.product_code;
+      const code = item.marathiKey || item.code || item.product_code;
       if (code && marathiNames[code]) {
         productName = marathiNames[code];
       }

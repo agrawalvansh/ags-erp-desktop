@@ -57,11 +57,12 @@ fs.writeFileSync(path.join(tmp, 'page.html'), `<!doctype html><meta charset="utf
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1200, height: 900, show: true, x: 20, y: 20,
     webPreferences: { preload: path.join(tmp, 'preload.cjs'), contextIsolation: true, nodeIntegration: false } });
-  win.webContents.on('console-message', (_e, level, msg) => { if (level >= 3) console.log('[renderer error]', msg.slice(0, 300)); });
+  win.webContents.on('console-message', (e) => { if (e.level === 'error') console.log('[renderer error]', String(e.message).slice(0, 300)); });
   const js = (c) => win.webContents.executeJavaScript(c);
   const sleep = (ms = 150) => new Promise((r) => setTimeout(r, ms));
   const wait = async (cond, label, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(cond)) return; await sleep(80); } throw new Error('timed out waiting for: ' + label); };
-  const focus = (id) => js(`document.getElementById('${id}').focus()`);
+  // a window that lost the OS focus (the person using the PC while the test runs) fires no focus / key events: take it back first
+  const focus = async (id) => { if (!win.isFocused() || !(await js('document.hasFocus()'))) { win.show(); win.focus(); win.webContents.focus(); await sleep(150); } return js(`document.getElementById('${id}').focus()`); };
   const active = () => js('document.activeElement && document.activeElement.id');
   const val = (id) => js(`document.getElementById('${id}').value`);
   const type = async (text) => { win.webContents.insertText(text); await sleep(60); };
@@ -135,14 +136,14 @@ app.whenReady().then(async () => {
     assert.equal(printed.length, 1, 'the print job reached the (stub) printer');
     const pdf = Buffer.from(printed[0].pdfBase64, 'base64').toString('latin1');
     const runs = [...pdf.matchAll(/\((.*?)\) Tj/g)].map((m) => m[1]);
-    assert.ok(runs.includes('BILL TO'), 'BILL TO printed'); assert.ok(runs.includes('Ram Lal'), 'name printed');
+    assert.ok(runs.includes('TO'), 'TO printed'); assert.ok(runs.includes('Ram Lal'), 'name printed');
     assert.ok(runs.some((t) => t.includes('Shop 4, Main Road Pune')), 'address printed');
     assert.ok(!runs.some((t) => t.startsWith('Mobile:')), 'the cleared mobile is not printed');
-    ok('Print sends a PDF with BILL TO, the name and the saved address — and no Mobile line, because it was cleared');
+    ok('Print sends a PDF with TO, the name and the saved address — and no Mobile line, because it was cleared');
 
     // 8 ── list: found by name, row opens the sale with the details
     await js(`window.__router.navigate('/quick-sales/list')`); await wait(`[...document.querySelectorAll('tbody tr')].some(r => !/no quick sales found/i.test(r.textContent))`, 'the list');
-    await focus('x').catch(() => {}); await js(`document.querySelector('input[aria-label="Search quick sales"]').focus()`); await type('ram'); await sleep(700);
+    await js(`document.querySelector('input[aria-label="Search quick sales"]').focus()`); await type('ram'); await sleep(700);
     assert.equal(await rows(), 1, 'search by name finds the sale');
     await js(`document.querySelector('input[aria-label="Search quick sales"]').select()`); await key('Backspace'); await type('zzzz'); await sleep(700);
     assert.match(await text(), /no quick sales found/i);
@@ -159,6 +160,18 @@ app.whenReady().then(async () => {
     await sleep(400);
     assert.deepEqual([await val('qs-customer-name'), await val('qs-mobile-number'), await val('qs-address')], ['', '', '']);
     ok('a new quick sale starts with empty customer boxes');
+
+    // 10 ── B2: opening a saved sale and saving it again (e.g. only to add a customer name) must NOT rename a typed product name
+    db.prepare("INSERT INTO quick_sales (qs_id, qs_date, total, remark, qs_time) VALUES ('QS-900', '2026-12-01', 20, '', '10:00')").run();
+    db.prepare("INSERT INTO quick_sale_items (qs_id, product_code, product_name, product_size, packing_type, quantity, selling_price, is_temporary) VALUES ('QS-900', 'brass-chandan-wati---plates-l-w-mix', 'Brass Chandan Wati - Plates L/W', 'Mix', 'Pc', 2, 10, 1)").run();
+    await js(`window.__router.navigate('/quick-sales/QS-900')`);
+    await wait(`document.body.innerText.includes('Brass Chandan Wati - Plates L/W')`, 'the saved sale with its hyphenated name');
+    await focus('qs-customer-name'); await type('Ram Lal');
+    await key('S', ['control']); await wait(`/print quick sale/i.test(document.body.innerText)`, 'the save');
+    const item = db.prepare("SELECT product_name n FROM quick_sale_items WHERE qs_id = 'QS-900'").get();
+    assert.equal(item.n, 'Brass Chandan Wati - Plates L/W', 'the typed name keeps its hyphen after open + save');
+    assert.equal(db.prepare("SELECT customer_name n FROM quick_sales WHERE qs_id = 'QS-900'").get().n, 'Ram Lal');
+    ok('open + save of an old quick sale keeps the typed product name exactly (hyphen included): "Brass Chandan Wati - Plates L/W"');
 
     console.log(`\nAll ${passed} checks passed.`);
     cleanup(0);

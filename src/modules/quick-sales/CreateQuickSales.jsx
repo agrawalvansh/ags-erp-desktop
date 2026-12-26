@@ -16,6 +16,8 @@ import OutputPreferences from '../../components/OutputPreferences';
 import {
     generateProductCode,
     capitalizeWords,
+    capitalizeWordStarts,
+    prettifyCodeName,
     ALLOWED_PACKING_TYPES,
     DEFAULT_PACKING_TYPE,
     sortProducts
@@ -23,10 +25,11 @@ import {
 import WeightCalculator from '../../utils/WeightCalculator';
 import SelectDropdown from '../../components/SelectDropdown';
 import RateInput from '../../components/RateInput';
-import { formatExact, formatRate } from '../../utils/formatMoney';
+import { formatExact, formatRate, plainNumberText } from '../../utils/formatMoney';
 // CHG-011: same money rule as the Invoice (shared with the backend)
 import { calcInvoiceTotals, lineAmount, formatAmount, rateProblem } from '../../../shared/invoiceTotals';
 import DateInput from '../../components/DateInput';
+import CustomerDetailsCard, { customerInputClass } from '../../components/CustomerDetailsCard';
 
 // Add Item Form Component (shared with Invoice)
 const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors, setFormErrors, productNameInputRef }) => {
@@ -139,6 +142,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                         <input
                             ref={productNameInputRef}
                             type="text"
+                            maxLength={200}
                             value={newItem.productName}
                             onFocus={() => { setShowProdDropdown(true); setHighlightedIndex(0); }}
                             onChange={(e) => {
@@ -208,6 +212,7 @@ const AddItemForm = ({ newItem, setNewItem, handleAddItem, products, formErrors,
                     <input id="createquic-size-variant"
                         ref={sizeInputRef}
                         type="text"
+                        maxLength={50}
                         value={newItem.size || ''}
                         onChange={(e) => setNewItem({ ...newItem, size: e.target.value })}
                         className="w-full py-2.5 px-3 bg-[#F2F4F6] border-none rounded-lg text-sm focus:bg-white focus:ring-2 focus:ring-[#004AC6]/15 transition-all"
@@ -483,17 +488,14 @@ const CreateQuickSale = () => {
                 const qs = await window.api.invoke('quickSales:get', qsId);
                 if (!qs || qs.error) { setNotFound(true); return; }
 
-                const formatName = (name) => {
-                    if (!name) return '';
-                    return name.replace(/-/g, ' ').split(' ')
-                        .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-                };
-
                 const processedItems = qs.items.map(item => {
                     const prod = products.find(p => p.code === item.product_code) || {};
-                    // Use stored product_name for ad-hoc, resolved_name from JOIN, or fall back to product_code
-                    const baseName = item.product_name || item.resolved_name || prod.name || item.product_code || '';
-                    const productName = formatName(baseName);
+                    // The name saved on the quick sale was typed by the user: keep it exactly (hyphens included — re-saving the sale
+                    // used to turn "Brass Chandan Wati - Plates L/W" into "Brass Chandan Wati   Plates L/W"). Only a name that
+                    // comes from the Price List / the product code (legacy "miniraj-at-500-gms" style) is prettified.
+                    const productName = item.product_name
+                        ? capitalizeWordStarts(item.product_name)
+                        : prettifyCodeName(item.resolved_name || prod.name || item.product_code || '');
                     return {
                         ...item,
                         productName,
@@ -598,7 +600,7 @@ const CreateQuickSale = () => {
         const originalProduct = item.code ? (products.find(p => p.code === item.code) || null) : null;
         setNewItem({
             code: item.code || '', productName: item.productName, size: item.size || '',
-            quantity: item.quantity, packingType: item.packingType, sellingPrice: item.sellingPrice,
+            quantity: plainNumberText(item.quantity), packingType: item.packingType, sellingPrice: plainNumberText(item.sellingPrice),
             originalProduct,
         });
         setEditIndex(index);
@@ -936,31 +938,29 @@ const CreateQuickSale = () => {
                 </div>
 
                 {/* Customer details (optional) — name / mobile / address; printed on the left of the PDF when filled */}
-                <section aria-label="Customer details (optional)" className="px-4 sm:px-6 py-3 border-b border-[#E2E8F0] print:py-2">
-                    <div className="flex flex-wrap gap-4 items-end">
-                        <div className="flex-1 min-w-[220px]">
-                            <label htmlFor="qs-customer-name" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Customer Name <span className="normal-case font-normal">(optional)</span></label>
-                            <input id="qs-customer-name" type="text" value={customerName} maxLength={100} autoComplete="off"
-                                onChange={(e) => setCustomerName(e.target.value)} placeholder="Walk-in customer"
-                                className="w-full text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-3 py-2 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent"
-                            />
-                        </div>
-                        <div className="w-44">
-                            <label htmlFor="qs-mobile-number" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Mobile Number</label>
-                            <input id="qs-mobile-number" type="text" inputMode="tel" value={customerMobile} maxLength={20} autoComplete="off"
-                                onChange={(e) => setCustomerMobile(e.target.value)}
-                                className="w-full text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-3 py-2 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent"
-                            />
-                        </div>
-                        <div className="flex-[2] min-w-[260px]">
-                            <label htmlFor="qs-address" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Address</label>
-                            <input id="qs-address" type="text" value={customerAddress} maxLength={300} autoComplete="off"
-                                onChange={(e) => setCustomerAddress(e.target.value)}
-                                className="w-full text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-md px-3 py-2 focus:ring-2 focus:ring-[#2563EB] focus:border-transparent"
-                            />
-                        </div>
+                <CustomerDetailsCard ariaLabel="Customer details (optional)">
+                    <div className="flex-1 min-w-[280px]">
+                        <label htmlFor="qs-customer-name" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Customer Name <span className="normal-case font-normal">(optional)</span></label>
+                        <input id="qs-customer-name" type="text" value={customerName} maxLength={100} autoComplete="off"
+                            onChange={(e) => setCustomerName(e.target.value)} placeholder="Walk-in customer"
+                            className={customerInputClass}
+                        />
                     </div>
-                </section>
+                    <div className="w-48">
+                        <label htmlFor="qs-mobile-number" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Mobile Number</label>
+                        <input id="qs-mobile-number" type="text" inputMode="tel" value={customerMobile} maxLength={20} autoComplete="off"
+                            onChange={(e) => setCustomerMobile(e.target.value)} placeholder="Enter mobile number"
+                            className={customerInputClass}
+                        />
+                    </div>
+                    <div className="flex-[2] min-w-[320px]">
+                        <label htmlFor="qs-address" className="block text-[10px] font-semibold text-[#434655] uppercase mb-1.5 ml-1">Address</label>
+                        <input id="qs-address" type="text" value={customerAddress} maxLength={300} autoComplete="off"
+                            onChange={(e) => setCustomerAddress(e.target.value)} placeholder="Enter address"
+                            className={customerInputClass}
+                        />
+                    </div>
+                </CustomerDetailsCard>
 
                 {/* Fast Entry Console (Add Item Form) */}
                 <div className="p-4 sm:p-6 print:hidden">
@@ -1172,14 +1172,8 @@ const CreateQuickSale = () => {
                         <h2 id="convert-sale-heading" className="text-2xl font-bold text-[#0F172A] tracking-tight mb-3 text-center">
                             Convert to Invoice?
                         </h2>
-                        <p className="text-[#434655] leading-relaxed mb-3 text-center">
-                            The {invoiceItems.length} item{invoiceItems.length === 1 ? '' : 's'} of <span className="font-bold text-[#191C1E]">{currentQsId}</span> are copied to a new invoice (estimate).
-                        </p>
-                        <p className="text-[#434655] leading-relaxed mb-3 text-center">
-                            The customer name, mobile and address are <span className="font-bold text-[#191C1E]">not</span> copied — on the invoice you choose an existing customer or add a new one.
-                        </p>
                         <p className="text-[#434655] leading-relaxed mb-8 text-center">
-                            <span className="font-bold text-[#191C1E]">{currentQsId}</span> is deleted automatically when the invoice is saved. If you leave the invoice without saving, it stays.
+                            The {invoiceItems.length} item{invoiceItems.length === 1 ? '' : 's'} of <span className="font-bold text-[#191C1E]">{currentQsId}</span> are copied to a new invoice (estimate).
                         </p>
                         <div className="flex items-center gap-3">
                             <button

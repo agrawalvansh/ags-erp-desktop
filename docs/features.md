@@ -61,10 +61,11 @@
 | 3.8 | Product Search | Type-ahead search with dropdown (existing products) and keyboard navigation |
 | 3.9 | Ad-hoc Products | Type a new product name — auto-creates in DB on add |
 | 3.10 | Add Item to Invoice | Product name, size, qty, packing unit, rate → line item |
+| 3.10a | Price List choice on Add Item | Next to the rate: **"Update Price List"** (existing product with a different rate / Unit; **unticked** by default → the line keeps the typed values, Price List untouched; ticked → rate and Unit are written) or **"Add to Price List"** (new product; **ticked** by default; unticked → ad-hoc line, nothing written). Hidden when the line equals the Price List. Rule: `planPriceListSync` in `src/utils/productUtils.js` |
 | 3.11 | Weight Calculator | Popup multi-weight quantity calculator for Kg products — enter multiple weights that sum into the Qty field |
 | 3.12 | Edit Line Item | Click edit icon to load item back into the add form |
 | 3.13 | Delete Line Item | Remove individual line items |
-| 3.20 | Copied from a Quick Sale | A new invoice opened by **Convert to Invoice** shows the copied lines and a blue "Items copied from QS-n" bar; customer boxes are empty, the add-item form waits for a customer (existing picker or "Customer Not Found → Add New Customer"); copied lines count as unsaved work; saving creates the invoice, adds missing products to the Price List and deletes the quick sale in one transaction |
+| 3.20 | Copied from a Quick Sale | A new invoice opened by **Convert to Invoice** shows the copied lines and a blue "Items copied from QS-n" bar; customer boxes are empty, the add-item form waits for a customer (existing picker or "Customer Not Found → Add New Customer"); copied lines count as unsaved work; saving creates the invoice and deletes the quick sale in one transaction; items that are not in the Price List stay on the invoice as **ad-hoc lines** (own name / size / packing, quick-sale rate) — **the Price List is never changed by a conversion** |
 | 3.14 | Packing / Freight / Rikshaw | Additional charges added to invoice total |
 | 3.15 | Grand Total Calculation | Auto-calculates subtotal + extras, rounds to nearest ₹1 |
 | 3.16 | Round-off Display | Shows round-off amount applied |
@@ -155,8 +156,8 @@
 | 5.17 | Unsaved Changes Detection | `isDirty` tracking + `useBlocker` + `NavigationWarningModal` |
 | 5.18 | Load by URL | Navigate to `/quick-sales/{qsId}` to load a specific quick sale |
 | 5.19 | Same Total Rule as Invoice | Quick-sale lines and total use the invoice rule (backend decides the total); decimal rates allowed; bad lines are refused with clear messages |
-| 5.20 | Optional Customer Details | Customer Name / Mobile Number / Address (all optional, stored on the quick sale, no customer account or ledger). When at least one is filled the PDF prints it on the left under "BILL TO" exactly like the invoice (A5 and A4, long text wraps); empty = the PDF is unchanged. The list search also finds a sale by name / mobile / address |
-| 5.21 | Convert to Invoice | On a saved, unchanged quick sale: **Convert to Invoice** + confirm popup → a new invoice with the lines (and remark / private flag) copied, customer left empty; the quick sale is deleted when that invoice is saved, hand-typed items are added to the Price List, existing products are never changed (see 3.20) |
+| 5.20 | Optional Customer Details | Customer Name / Mobile Number / Address (all optional, stored on the quick sale, no customer account or ledger). When at least one is filled the PDF prints it on the left under "TO" exactly like the invoice (A5 and A4, long text wraps); empty = the PDF is unchanged. The list search also finds a sale by name / mobile / address |
+| 5.21 | Convert to Invoice | On a saved, unchanged quick sale: **Convert to Invoice** + confirm popup → a new invoice with the lines (and remark / private flag) copied, customer left empty; the quick sale is deleted when that invoice is saved; hand-typed items (or items whose product was deleted) stay on the invoice as ad-hoc lines and the Price List is never changed (see 3.20) |
 
 ---
 
