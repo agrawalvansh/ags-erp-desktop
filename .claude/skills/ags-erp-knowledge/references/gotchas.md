@@ -1,0 +1,12 @@
+# Gotchas (each one cost time before; verified where marked)
+
+- **Window suites are focus-sensitive.** They need the screen: do not touch keyboard/mouse. `dialog-focus` and `paper-dialog` failed once on a busy screen ("Current display surface not available for capture" / a focus assertion) and passed on re-run (verified 2026-12-28, `docs/audit/baseline-results.md`). Re-run alone once before calling it real.
+- **`qs-to-invoice` integration suite takes ~330 s.** Plan for it; it is a candidate for the test-suite cleanup.
+- **Native module ABI**: `better-sqlite3` loads only inside Electron. Use `electron tests/...` for DB tests. (`node:sqlite` in plain Node 22+ can read a DB file read-only for inspection scripts.)
+- **Line endings**: working copies on this machine mix CRLF/LF (git warns "LF will be replaced by CRLF"). Edits made by a script can silently convert a whole file: use the Edit tool or preserve `\r\n`, and check `git diff --stat` stays small.
+- **Names with hyphens**: legacy Price List names like `miniraj-at-500-gms` rely on hyphen-to-space display, but names typed on a quick sale / ad-hoc line must keep their hyphens (`Brass Chandan Wati - Plates L/W`). `prettifyCodeName` only touches code-like legacy names.
+- **Real-data facts** (from rehearsals on a copy): ~700 invoice lines point at soft-deleted products (a soft-deleted product counts as existing); ~1,700 invoice quantities are fractional in an INTEGER column (keep the column affinity on any table rebuild); old supplier ledger rows may carry paise; ledger numbers like "123" are used by several customers (never identify by number).
+- **Live DB**: a previous code version already migrated the live file and one row was corrupted; never write to it. Use the pristine copy `docs/erp-PROD.db` (git-ignored) only via read-only rehearsal tooling.
+- **Pre-existing lint noise**: 29 `react-hooks/exhaustive-deps` warnings are known and intentional in places; do not "fix" them blindly (To-Do D7).
+- **`replaceState` / scroll timers**: effects that scroll to the edited row keep timers inside the effect; navigating re-runs the effect and cancels them. Move the timers into a ref before switching to `navigate(..., { replace: true, state: {} })` (To-Do D6).
+- **Hooks only guard the Edit/Write/Bash tools.** A command like `sed -i` or a node script that rewrites `db.js` bypasses the file hook: `npm run harness:check` (frozen manifest) is the backstop; run it in `ags-verify`.

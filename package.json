@@ -85,6 +85,8 @@
     "lint:a11y": "eslint -c eslint.a11y.config.mjs src",
     "test": "node --test tests/unit",
     "test:watch": "node --test --watch tests/unit",
+    "harness:check": "node scripts/check-harness.js",
+    "test:harness": "node --test .claude/hooks/tests",
     "test:integration": "electron tests/integration/a01-invoice-totals.cjs",
     "test:integration:price-list": "electron tests/integration/chg005-price-list-locate.cjs",
     "test:integration:quick-sales": "electron tests/integration/chg011-quick-sales.cjs",

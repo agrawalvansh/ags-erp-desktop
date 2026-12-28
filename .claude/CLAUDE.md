@@ -125,7 +125,13 @@ border-[#C3C6D7]/10 shadow-sm`. Primary buttons use a blue gradient
 - Pagination: Price List and the customer / supplier lists now load the whole matching list and page it on screen (jump to the edited row works there). Orders and Quick Sales lists still rely on the `returnedFromOrder` effect — see `docs/To-Do.md`.
 - `window.history.replaceState` is still used in 6 places (lists, Invoice, Quick Sale). Moving them to the navigation API needs the scroll timers reworked first (an effect cleanup would cancel them) — see `docs/To-Do.md`.
 
+## Working with the harness (every change goes through it)
+
+Changes to application code, tests, schema or UI are made through the AGS harness: start with `/ags-deliver <what you want>` (or `/ags-deliver continue`). One main agent wears the analyst / architect / tester / developer hats through the `ags-*` skills, hands off through files in `.delivery/changes/CHG-nnn/`, stops at the owner's gates (G0 check-in, G1 analysis, G2 design + demo, G3 feedback, G4 accept) and uses ONE separate agent, `ags-reviewer`, twice per change. Hooks (`.claude/hooks/`) block: application code or test edits outside an open change in the right stage, locked baseline tests, edits to shipped migrations (v1-v7), writes to database files / the live AppData folder, `git tag`, and unasked pushes. Full guide: `docs/harness/README.md`. Gaps in the harness itself go to `.delivery/skill-feedback.md`.
+
 ## Documentation index
+
+- `docs/harness/README.md` — the harness guide (process, roles, skills, hooks, rules, how to use)
 
 - `docs/features.md` — full 200+ feature catalog
 - `docs/design.md` — design system reference
