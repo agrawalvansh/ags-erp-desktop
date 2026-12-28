@@ -13,7 +13,7 @@
 |---|---|
 | **Released** | 2.8.0 (merged to `main`, PR #1). Production runs 2.8.0 |
 | **Next release** | 2.9.0 — Foundation + P1–P3 (migration v8) |
-| **Current epic** | E0 Close 2.8.0 (Phase 0) |
+| **Current epic** | E0 Close 2.8.0 is **done**. Next: E1 Foundation (starts with F-A backend foundation on a branch) |
 | **Waiting on you** | Supplier ledger decimals decision (D-3, default: up to 2 decimals) |
 | **Next build starts** | When the build gate in section 5 is met **and you say so** |
 
@@ -29,7 +29,7 @@
 | E0-3 | Create this tracker | chore | — | Done | |
 | E0-4 | `.gitignore`: track harness + `.claude` project files; keep `.claude/.me/`, `settings.local.json`, `skills-lock.json` ignored | chore | — | Ready | |
 | E0-5 | Privacy check of the tracked `docs/erp.db` | chore | To-Do D8 | Done | **Owner confirmed 2026-12-28:** `docs/erp.db` is hand-made test data only; the real-data copy used for testing is `docs/erp-PROD.db`, which is git-ignored. Nothing to remove |
-| E0-6 | Commit and push Phase 0 to `main` (no tag) | chore | — | In progress | Includes your pending docs (`To-Do.md` edit, `created-updated-at-implementation.md`, `whatsapp-send-implementation.md`), updated to match this plan |
+| E0-6 | Commit and push Phase 0 to `main` (no tag) | chore | — | Done | Commit `5c1c4f3` on `main`, no tag. Includes your pending docs (`To-Do.md` edit, `created-updated-at-implementation.md`, `whatsapp-send-implementation.md`), updated to match this plan |
 | E0-7 | Baseline recorded: 204 unit + all integration suites green; 2 window suites flaky on first run (screen/focus), green on re-run | chore | — | Done | `docs/audit/baseline-results.md` |
 
 ### E1 — Foundation (Phase 1)
