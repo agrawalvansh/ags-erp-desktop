@@ -30,7 +30,7 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | E1-1 | Build harness v1.0.0: 11 skills, 1 reviewer agent, 4 hooks, templates, `check-harness`, guide | Done | commit `8e2a020` |
 | E1-2 | Independent review: senior developer + product manager (fresh contexts, own web research) | Done | `docs/harness/reviews/review-1-dev.md`, `review-1-pm.md`; both CONDITIONAL, both kept the design |
 | E1-3 | Triage every finding and fix -> v1.1.0 | Done | `docs/harness/reviews/triage-1.md` (accepted / partly / deferred / rejected with reasons) |
-| E1-4 | Confirming review pass on the fixes | In progress | `docs/harness/reviews/review-2-verify.md` (first real run of the `ags-reviewer` agent) |
+| E1-4 | Confirming review pass on the fixes | Done (v1.1.1) | `docs/harness/reviews/review-2-verify.md` (first real run of the `ags-reviewer` agent) |
 | E1-5 | Hook wiring check in a new session (message `[AGS harness 1.1.0]` appears; `/permissions` lists the tag/push rules) | Backlog | needs a fresh session after publish |
 | E1-6 | **Your review**: README, then every agent, skill and hook; tell me the gaps | Awaiting your approval | |
 | E1-7 | Publish: merge `feat/harness-v1` into `main`, push (no tag) | Backlog | only on your word |

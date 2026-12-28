@@ -64,5 +64,8 @@ Maximum **3** fix cycles per finding, then it comes to you with the evidence. Qu
 ## Resuming and context
 Because every stage writes a file, you can `/clear` at any gate and type `/ags-deliver continue` (the conductor offers it only when the conversation is long). It re-reads `status.md`, `decisions.md` and the stage's file, and invokes the next stage's skill again (skill text is not remembered across a clear). `status.md` is the source of the stage; the tracker row follows it.
 
+## If `status.md` is damaged or missing
+The stage can be rebuilt from the files that exist: `request.md` only = `intake`; + `spec.md` = `analyzed`; + `design.md` = `designed`; + `test-plan.md` = `test-planned`; + `review-design.md` = `design-reviewed`; any `slice-n-report.md` = `building`; + `verify-report.md` = `verified`; + `qa-results.md` = `qa-done`; + `review-final.md` = `final-reviewed`; + `handoff.md` = `closed`. Ask the conductor to "rebuild status.md for CHG-nnn"; it writes the stage it finds and asks you which gate you last answered. `harness:check` reports a status file that is missing, has an illegal stage or a bad date.
+
 ## Learning loop
 Gaps found while working go to `.delivery/skill-feedback.md` the moment they are hit, flaky suites to `.delivery/flakes.md`. At close they are triaged; the `ags-improve` skill (you start it) patches the harness with evidence, bumps the version and writes the changelog. Structural changes (new agent, new gate) are proposed to you, never applied silently.

@@ -6,7 +6,9 @@
       "Bash(git push --force*)",
       "PowerShell(git push --force*)",
       "Edit(docs/erp-PROD.db)",
-      "Read(docs/erp-PROD.db)"
+      "Read(docs/erp-PROD.db)",
+      "Read(~/AppData/Roaming/ags-erp/**)",
+      "Edit(~/AppData/Roaming/ags-erp/**)"
     ],
     "ask": [
       "Bash(git push *)",

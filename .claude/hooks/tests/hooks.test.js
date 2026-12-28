@@ -406,7 +406,8 @@ test('bash: quoted or printed text about these rules does not trigger them (echo
 
 test('bash: the command splitter keeps quotes together and splits on ; && || | newline', () => {
   assert.deepEqual(B.segments('a "b ; c" && d | e\nf').map((s) => s.text), ['a "b ; c"', 'd', 'e', 'f']);
-  assert.deepEqual(B.gitParts(['-C', 'x', '-c', 'k=v', 'tag', 'v1']), { sub: 'tag', rest: ['v1'] });
+  const g = B.gitParts(['-C', 'x', '-c', 'k=v', 'tag', 'v1']);
+  assert.equal(g.sub, 'tag'); assert.deepEqual(g.rest, ['v1']); assert.deepEqual(g.config, ['k=v']);
 });
 
 test('bash: the reviewer agent gets a read-only allow-list; everyone else is unaffected', () => {
@@ -472,4 +473,100 @@ test('session: free text from status.md is shortened and stripped of markup char
   const out = hook(SESSION, { source: 'resume' }, root).out;
   assert.doesNotMatch(out, /[<>`]/);
   assert.ok(out.split('\n').every((l) => l.length < 330));
+});
+
+// ================================================================ confirming-review fixes (v1.1.1)
+const TEMPLATE_DECISIONS = fs.readFileSync(path.join(REAL_ROOT, '.delivery', 'templates', 'decisions.md'), 'utf8');
+test('approval: the decisions.md TEMPLATE alone approves nothing; only a dated table row counts; "not approved" does not', () => {
+  for (const opts of [{}, { effort: 'small' }, { kind: 'refactor' }, { kind: 'hotfix' }]) {
+    const root = project({ stage: 'building', decisions: TEMPLATE_DECISIONS.split('\n').slice(2).join('\n'), ...opts });
+    const r = hook(GUARD, edit(at(root, 'src', 'a.js')), root);
+    assert.equal(r.code, 2, JSON.stringify(opts)); assert.match(r.err, /not recorded/);
+  }
+  const notYet = project({ stage: 'building', decisions: '| 2026-12-28 | G2 | G2 not approved yet | owner | x |\n' });
+  assert.equal(hook(GUARD, edit(at(notYet, 'src', 'a.js')), notYet).code, 2);
+});
+
+test('guard: changing effort or kind after the analysis asks the owner; a new status.md must start at intake; moving back past the test lock asks', () => {
+  const root = project({ stage: 'designed' });
+  const status = at(root, '.delivery', 'changes', 'CHG-001', 'status.md');
+  const e = (o, n) => ({ tool_name: 'Edit', tool_input: { file_path: status, old_string: o, new_string: n } });
+  assert.equal(hook(GUARD, e('effort: standard', 'effort: trivial'), root).ask, 'ask');
+  assert.equal(hook(GUARD, e('kind: feature', 'kind: chore'), root).ask, 'ask');
+  const early = project({ stage: 'intake' });
+  const e0 = { tool_name: 'Edit', tool_input: { file_path: at(early, '.delivery', 'changes', 'CHG-001', 'status.md'), old_string: 'effort: standard', new_string: 'effort: small' } };
+  assert.equal(hook(GUARD, e0, early).ask, null, 'before the analysis the level can still be chosen');
+  const base = project();
+  const fresh = write(at(base, '.delivery', 'changes', 'CHG-002', 'status.md'), '---\nid: CHG-002\nstage: building\nupdated: 2026-12-28\n---\n');
+  const r = hook(GUARD, fresh, base);
+  assert.equal(r.code, 2); assert.match(r.err, /starts at stage intake/);
+  const reviewed = project({ stage: 'design-reviewed' });
+  const back = { tool_name: 'Edit', tool_input: { file_path: at(reviewed, '.delivery', 'changes', 'CHG-001', 'status.md'), old_string: 'stage: design-reviewed', new_string: 'stage: test-planned' } };
+  assert.equal(hook(GUARD, back, reviewed).ask, 'ask');
+});
+
+test('guard: the maintenance marker, agent files and ags-* skills ask the owner unless maintenance is on; a hotfix may write its reproduction test early', () => {
+  const root = project({ stage: 'analyzed' });
+  for (const f of ['.delivery/MAINTENANCE', '.claude/agents/ags-reviewer.md', '.claude/skills/ags-deliver/SKILL.md']) assert.equal(hook(GUARD, write(at(root, f), 'x'), root).ask, 'ask', f);
+  assert.equal(hook(GUARD, write(at(root, '.claude/skills/add-ipc-handler/SKILL.md'), 'x'), root).code, 0, 'older project skills are not harness files');
+  const on = project({ stage: 'analyzed', maintenance: true });
+  assert.equal(hook(GUARD, write(at(on, '.claude/skills/ags-deliver/SKILL.md'), 'x'), on).out, '');
+  assert.equal(hook(GUARD, write(at(on, '.delivery/MAINTENANCE'), 'x'), on).ask, 'ask', 'the marker itself always asks');
+  const hot = project({ stage: 'analyzed', kind: 'hotfix' });
+  assert.equal(hook(GUARD, write(at(hot, 'tests', 'unit', 'repro.test.js')), hot).code, 0);
+  const feat = project({ stage: 'analyzed' });
+  assert.equal(hook(GUARD, write(at(feat, 'tests', 'unit', 'repro.test.js')), feat).code, 2);
+});
+
+test('bash: wrapper shells, substitutions, escapes, flag bundles, combined spellings and live-folder reads are caught', () => {
+  const root = project();
+  for (const c of ['bash -c "git tag v1"', "sh -c 'git tag v1'", 'powershell -Command "git tag v1"', 'pwsh -c "git push -f origin main"', 'cmd /c git tag v1',
+    'echo $(git tag v1)', 'echo `git tag v1`', 'git push -uf origin x', 'git push --force-if-includes origin x', 'git tag -a v1 -m -l', 'git ta\\g v1',
+    'cat ~/AppData/Roaming/ags-erp/erp.db', 'head -c 100 ~/AppData/Roaming/ags-erp/erp.db', 'ls ~/AppData/Roaming/ags-e*']) {
+    assert.equal(hook(BASH, bash(c), root).code, 2, c);
+  }
+  for (const c of ['xargs git tag v1', 'iex "git tag v1"', 'eval "git tag v1"', 'git -c alias.t=tag t v1', 'powershell -EncodedCommand AAAA']) assert.equal(hook(BASH, bash(c), root).ask, 'ask', c);
+  assert.equal(hook(BASH, bash('bash -c "npm test"'), root).out, '', 'a harmless wrapped command passes');
+});
+
+test('bash: the repository folder name ags-erp next to an AppData temp path is NOT the live folder', () => {
+  const root = project();
+  for (const c of ['ls "C:\\Users\\x\\OneDrive\\Dev\\ags-erp\\ags-erp-desktop" "C:\\Users\\x\\AppData\\Local\\Temp\\claude\\scratchpad"',
+    'cat C:/Users/x/AppData/Local/Temp/claude/s/scratchpad/out.txt C:/Users/x/Dev/ags-erp/ags-erp-desktop/package.json',
+    'cd ~/Dev/ags-erp/ags-erp-desktop && node --test ~/AppData/Local/Temp/x.js']) {
+    const r = hook(BASH, bash(c), root);
+    assert.equal(r.code, 0, c); assert.equal(r.out, '', c);
+  }
+  for (const c of ['cd ~/AppData/Roaming && ls ags-erp', 'Set-Location "$env:APPDATA"; Get-ChildItem ags-erp', 'cd %APPDATA% && dir ags-erp']) {
+    assert.equal(hook(BASH, bash(c), root).code, 2, c);
+  }
+});
+
+test('bash: heredoc bodies and quoted text are data: backticks or $( ) in them never count as commands', () => {
+  const root = project();
+  const heredoc = "cat > /tmp/note.md <<'EOF'\nuse `git tag v1` and $(git push -f) in text\nEOF";
+  const r = hook(BASH, bash(heredoc), root);
+  assert.equal(r.code, 0); assert.equal(r.out, '');
+});
+
+test('bash: the PROD copy next to a destructive command, in a pipeline, by glob or by an unspaced redirect, asks', () => {
+  const root = project();
+  for (const c of ['Get-Item docs\\erp-PROD.db | Remove-Item', 'ls docs/erp-PROD.db | xargs rm', 'rm docs/*PROD*', 'echo x>docs/erp-PROD.db', 'cat a>docs/erp-PROD.db', 'sort -o docs/erp-PROD.db x',
+    'cp docs/erp-PROD.db /tmp/c.db && sqlite3 docs/erp-PROD.db "delete from t"']) {
+    assert.equal(hook(BASH, bash(c), root).ask, 'ask', c);
+  }
+});
+
+test('bash: the reviewer allow-list also refuses unspaced redirects, awk, --output, git -c, find -fls and sort -o', () => {
+  const root = project();
+  const rev = { agent_type: 'ags-reviewer' };
+  for (const c of ['echo x>file.txt', 'git log &>out.txt', "awk 'BEGIN{system(\"id\")}'", 'git diff --output=/tmp/x', 'git -c core.pager=x log', 'find . -fls out.txt', 'sort -o out.txt in.txt']) {
+    assert.equal(hook(BASH, bash(c, rev), root).code, 2, c);
+  }
+  assert.equal(hook(BASH, bash('git log --oneline | head -3', rev), root).code, 0);
+});
+
+test('freeze: the check also compares the shipped helper file with the release commit in git', () => {
+  const src = fs.readFileSync(path.join(HOOKS, 'lib', 'freeze.js'), 'utf8');
+  assert.match(src, /for \(const f of Object\.keys\(manifest\.files\)\)[\s\S]*git', \['show'/);
 });

@@ -169,9 +169,12 @@ function approvalMissing(change) {
   const fm = change.fm;
   if (fm.effort === 'trivial') return null;
   let need; let label;
-  if (fm.kind === 'hotfix') { need = /hotfix[^\n]*\bgo\b/i; label = 'the owner\'s "hotfix go"'; }
-  else if (fm.kind === 'refactor' || fm.effort === 'small') { need = /\bG1\b[^\n]*approved/i; label = 'the owner\'s G1 approval'; }
-  else { need = /\bG2\b[^\n]*approved/i; label = 'the owner\'s G2 approval (design + demo + reviewed test plan)'; }
+  // An approval is a TABLE ROW that starts with a real date: `| 2026-12-28 | G2 | G2 approved: ... |`. Instruction text, examples and
+  // "not approved" never count (the template's own example line starts with a backtick, so it cannot match).
+  const row = (inner) => new RegExp('^\\|\\s*\\d{4}-\\d{2}-\\d{2}\\s*\\|' + inner, 'im');
+  if (fm.kind === 'hotfix') { need = row('[^\\n]*\\bhotfix\\b[^\\n]*\\bgo\\b'); label = 'the owner\'s "hotfix go"'; }
+  else if (fm.kind === 'refactor' || fm.effort === 'small') { need = row('[^|\\n]*\\bG1\\b[^|\\n]*\\|[^\\n]*(?<!not )(?<!un)\\bapproved\\b'); label = 'the owner\'s G1 approval'; }
+  else { need = row('[^|\\n]*\\bG2\\b[^|\\n]*\\|[^\\n]*(?<!not )(?<!un)\\bapproved\\b'); label = 'the owner\'s G2 approval (design + demo + reviewed test plan)'; }
   let text = '';
   try { text = fs.readFileSync(path.join(change.dir, 'decisions.md'), 'utf8'); } catch (e) { text = ''; }
   return need.test(text) ? null : `${label} is not recorded in ${change.id}/decisions.md`;

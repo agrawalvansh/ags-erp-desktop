@@ -1,5 +1,15 @@
 # Harness changelog
 
+## 1.1.1 - 2026-12-28 (fixes from the confirming review, see [reviews/review-2-verify.md](reviews/review-2-verify.md))
+The confirming review (the first real run of the `ags-reviewer` agent) confirmed the 1.1.0 fixes and found defects in them:
+- **Approvals could not fail**: the decisions template's own example line satisfied every approval pattern. Approvals are now dated table rows only, the example no longer matches, and a test copies the real template and expects a refusal.
+- **Gates could be skipped by downgrading** `effort` or `kind`: changing them after the analysis, moving a change back past review #1, and creating a status file at a stage other than `intake` now ask or are refused.
+- **Bash guard**: opens wrapper shells (`bash -c`, `powershell -Command`, `cmd /c`) and `$( )` / backtick substitutions (but not heredoc text); `xargs`, `eval`, `iex`, encoded PowerShell and command-line git aliases ask; bundled force flags (`-uf`) and `git tag -a v1 -m -l` are caught; the PROD copy asks next to any destructive verb, in pipelines, by glob and with unspaced redirects; reading the live folder with `cat`/`head`/`type` is denied again (a regression in 1.1.0), the wildcard spelling is caught, and the repository folder name `ags-erp` next to an AppData temp path is no longer mistaken for the live folder (found by the guard blocking a harmless command).
+- **Reviewer allow-list**: unspaced and `&>` redirects, `awk`, `--output`, `git -c`, `find -fls`, `sort -o` refused.
+- **Harness files**: agent files, `ags-*` skills and the maintenance marker itself now ask the owner (the marker always asks); the frozen check compares the shipped helper file with git too; a hotfix may write its reproduction test in `analyzed`.
+- **Docs and skills**: the conductor no longer contradicts itself about `next_action`; hotfix ends by asking you to start `/ags-release`; a recovery note for a damaged `status.md`; the wiring check after publishing is a how-to step; honest-limits updated; the triage got a corrections section.
+- Tests: 39 -> 48. Eight more rules were broken on purpose and caught ([reviews/mutation-log-1.md](reviews/mutation-log-1.md)).
+
 ## 1.1.0 - 2026-12-28 (after the two independent reviews; triage in [reviews/triage-1.md](reviews/triage-1.md))
 Hooks and enforcement
 - **PowerShell is guarded** like Bash (it was completely unguarded); permission rules added as a second wall (deny tags / force-push / the PROD file, ask on push); both guards fail closed (`onFailure: block`).

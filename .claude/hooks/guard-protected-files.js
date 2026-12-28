@@ -5,13 +5,14 @@
 //   1. database files (.db / .sqlite) and anything inside the live AppData folder of the app          -> deny
 //   2. the reviewer agent writing anything but its own review files                                   -> deny
 //   3. shipped (frozen) migrations: db.js is simulated; if the frozen text or safeAddColumn changes   -> deny
-//   4. the hook infrastructure (.claude/hooks, settings.json): ask the owner, unless the dated maintenance marker is on;
-//      frozen.json is never written by a tool (freeze.js write, which asks)                           -> ask / deny
-//   5. status.md of a change: legal stages only, no skipping review #1, clearing an owner gate asks the owner   -> deny / ask
+//   4. the harness's own files (.claude/hooks, agents, ags-* skills, settings.json) and the maintenance marker: ask the owner,
+//      unless the dated maintenance marker is on; frozen.json is never written by a tool (freeze.js write, which asks) -> ask / deny
+//   5. status.md of a change: legal stages only, a new one starts at intake, no skipping review #1, clearing an owner gate or
+//      changing effort/kind after G1 or moving back past the test lock asks the owner                          -> deny / ask
 //   6. locked-tests.txt: written only while the tester works (stages designed, test-planned)          -> deny
 //   7. application code: only in stage building, with no owner gate pending and the approval recorded -> deny
 //   8. tests: only in stages designed, test-planned, building, verified; locked baseline tests are read-only from design-reviewed on
-// Never guarded: docs/, .claude/skills, .claude/agents, .delivery/ (except 5, 6), README, scripts/check-harness.js, anything outside the repo.
+// Never guarded: docs/, .claude/CLAUDE.md, .delivery/ (except 4, 5, 6), README, scripts/check-harness.js, anything outside the repo.
 // Honest limit: this stops accidents and a forgetful agent. The agent writes status.md and decisions.md itself, so the gates are a
 // speed bump plus an owner prompt, not a security boundary; `npm run harness:check` and the reviewers are the backstops.
 const fs = require('fs');
@@ -31,7 +32,7 @@ const LOCKFILE_STAGES = ['designed', 'test-planned'];
 const DB_FILE = /\.(db|db-wal|db-shm|sqlite3?|sqlite-wal)$/i;
 const LIVE_DIR = /[\\/](AppData|\.config|Library[\\/]Application Support)[\\/]+(Roaming[\\/]+)?ags-erp([\\/]|$)/i;
 const REVIEW_FILE = /^\.delivery\/changes\/chg-\d+\/(review-[\w.-]+|ac-trace)\.md$/;
-const INFRA = /^\.claude\/(hooks\/|settings(\.local)?\.json$)/;
+const INFRA = /^\.claude\/(hooks\/|agents\/|skills\/ags-|settings(\.local)?\.json$)/;
 const STATUS = /^\.delivery\/changes\/(chg-\d+)\/status\.md$/;
 const LOCKFILE = /^\.delivery\/changes\/(chg-\d+)\/locked-tests\.txt$/;
 const ISO = /^\d{4}-\d{2}-\d{2}/;
@@ -49,10 +50,19 @@ function checkStatus(root, rel, key, tool, ti) {
   if (!nf.stage) C.deny('Blocked: status.md must keep a "stage:" line in its front matter.');
   if (!C.STAGES.includes(nf.stage) && !['parked', 'cancelled'].includes(nf.stage)) C.deny(`Blocked: "${nf.stage}" is not a legal stage. Legal stages: ${LEGAL}.`);
   if (!ISO.test(nf.updated || '')) C.deny('Blocked: status.md needs "updated: YYYY-MM-DD" (a real date) in its front matter.');
-  if (!of) return; // creating a change
+  if (!of) { // creating a change: it must start at intake
+    if (nf.stage !== 'intake') C.deny(`Blocked: a new change starts at stage intake, not "${nf.stage}".`);
+    return;
+  }
   const io = C.STAGES.indexOf(of.stage); const inw = C.STAGES.indexOf(nf.stage);
   if (FULL_LANE(nf) && io >= 0 && io < C.STAGES.indexOf('design-reviewed') && inw > C.STAGES.indexOf('design-reviewed')) {
     C.deny(`Blocked: ${of.stage} -> ${nf.stage} skips independent review #1 (design-reviewed). A ${nf.effort} change goes through it before building.`);
+  }
+  if (inw >= 0 && io >= C.STAGES.indexOf('analyzed') && (nf.effort !== of.effort || nf.kind !== of.kind)) {
+    C.ask(`This edit changes the effort or kind of the change after the analysis (${of.effort || '-'}/${of.kind || '-'} -> ${nf.effort || '-'}/${nf.kind || '-'}). That changes which approvals and reviews are needed. Allow only if you agreed to it.`);
+  }
+  if (io >= C.STAGES.indexOf('design-reviewed') && inw >= 0 && inw <= C.STAGES.indexOf('test-planned')) {
+    C.ask(`This moves the change back to "${nf.stage}", which unlocks the baseline tests so the test plan can be fixed. Allow only if a finding really needs it (and decisions.md says why).`);
   }
   const waiting = (of.waiting_for || '').startsWith('owner-g');
   if (waiting && inw > io && nf.waiting_for === of.waiting_for) {
@@ -109,6 +119,9 @@ function run() {
   if (key === '.claude/hooks/frozen.json') {
     C.deny('Blocked: the frozen-migration manifest is never written by a tool. A release that ships a new migration re-writes it with `node .claude/hooks/lib/freeze.js write <version> <commit>`, which asks the owner first.');
   }
+  if (key === '.delivery/maintenance') {
+    C.ask('This writes the harness maintenance marker, which lifts the prompt on edits to the hook files, agent files, ags-* skills and settings. Allow only if you want harness maintenance today.');
+  }
   if (INFRA.test(key) && !C.maintenanceOn(root)) {
     C.ask(`This edits the harness's own guards (${rel}). Allow only if you asked for a harness change. (Harness maintenance work uses a dated marker: .delivery/MAINTENANCE containing today's date.)`);
   }
@@ -137,11 +150,12 @@ function run() {
   const stage = change.fm.stage;
   if (!change.stageValid) C.deny(`Blocked: ${change.id}/status.md has the stage "${stage}", which is not legal. Legal stages: ${LEGAL}. Fix status.md.`);
   if (isTest) {
+    const testStages = change.fm.kind === 'hotfix' ? ['analyzed', ...TEST_STAGES] : TEST_STAGES; // a hotfix writes its reproduction test first
     if (LOCK_STAGES.includes(stage) && C.isLocked(change, rel)) {
       C.deny(`Blocked: ${rel} is a locked baseline test of ${change.id} (it records how the app behaves today). Do not edit it to make code pass: fix the code, or stop and report the test as possibly wrong. Only the test plan stage may change it.`);
     }
-    if (!TEST_STAGES.includes(stage)) {
-      C.deny(`Blocked: ${change.id} is at stage "${stage}", tests may be edited only in: ${TEST_STAGES.join(', ')}. If a finding needs a test change, set the stage back to the stage that redoes it (see process.md, defect routing).`);
+    if (!testStages.includes(stage)) {
+      C.deny(`Blocked: ${change.id} is at stage "${stage}", tests may be edited only in: ${testStages.join(', ')}. If a finding needs a test change, set the stage back to the stage that redoes it (see process.md, defect routing).`);
     }
     return;
   }

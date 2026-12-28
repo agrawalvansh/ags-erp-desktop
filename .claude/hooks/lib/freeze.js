@@ -48,6 +48,10 @@ function check() {
       if (g.dbRegionSha256 !== manifest.dbRegionSha256 || g.helperSha256 !== manifest.helperSha256) {
         problems.push(`frozen.json does not match db.js at the release commit ${manifest.releaseCommit} (the manifest was re-written after the release)`);
       }
+      for (const f of Object.keys(manifest.files)) {
+        const text = execFileSync('git', ['show', `${manifest.releaseCommit}:${f}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 20 * 1024 * 1024 });
+        if (sha256(text) !== manifest.files[f]) problems.push(`frozen.json does not match ${f} at the release commit ${manifest.releaseCommit}`);
+      }
     } catch (e) { notes.push(`git check skipped (could not read ${manifest.releaseCommit}:db.js)`); }
   } else notes.push('manifest has no releaseCommit: the git comparison is off');
   return { problems, notes };
