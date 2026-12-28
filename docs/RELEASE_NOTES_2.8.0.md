@@ -1,6 +1,6 @@
 # AGS ERP Desktop 2.8.0 — Release notes
 
-**Previous version:** 2.7.1 · **Platform:** Windows (installer), data stays 100 % local in one SQLite file.
+**Previous version:** 2.7.1 · **Platform:** Windows (installer), data stays 100 % local in one SQLite file. **Status: released** (merged to `main` via PR #1; no git tags are used for releases in this project).
 
 *The planned change to the accounts list (`docs/To-Do.md` N8) is **not** part of 2.8.0 — it moves to the next release.*
 

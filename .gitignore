@@ -29,7 +29,11 @@ dist
 .env
 .env.*
 !.env.example
-.claude/
+# .claude/ is tracked (CLAUDE.md, skills, agents, hooks, design) — only personal / local state stays out
+.claude/.me/
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/worktrees/
 .agents/
 tests/erp.db
 docs/erp-PROD.db

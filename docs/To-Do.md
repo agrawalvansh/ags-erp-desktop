@@ -1,6 +1,6 @@
 # AGS ERP Desktop — the ONE backlog
 
-*Last updated: December 2026, release 2.8.0 in progress (2.7.1 shipped). This file replaces the older requirements list, the pasted review prompts and the separate prod-plan documents. Everything that is still to be implemented lives here; what was done is in `docs/RELEASE_NOTES_2.7.0.md`, the status of every audit finding is in `docs/code_review_findings.md`.*
+*Last updated: 28 December 2026. **2.8.0 is released.** The live status board is `docs/TRACKER.md` (this file keeps the detailed specs). This file replaces the older requirements list, the pasted review prompts and the separate prod-plan documents. Everything that is still to be implemented lives here; what was done is in `docs/RELEASE_NOTES_2.7.0.md`, the status of every audit finding is in `docs/code_review_findings.md`.*
 
 **How to read it:** each table says what, why, who decides and a rough effort (S ≤ ½ day · M ≈ 1–3 days · L > 3 days). "Owner" = a decision or a real-world test only the shop owner can do.
 
@@ -33,6 +33,15 @@
 | N4a | ✔ **Passed by the owner (2026-12-01)** — **2.7.1 printing fix — real test print:** install 2.7.1 and print once on the Brother (A5 and A4, invoice + quick sale + order); the app can only confirm that the job reached the Windows queue (`docs/RELEASE_NOTES_2.7.1.md`) | Owner | Done: real prints verified |
 | N4 | *Owner passed CHG-023 on 2026-12-01 with printing as it works now (paper chosen in the dialog, tray loaded). Still open as an idea:* **print job carries the paper size (CHG-023):** hand A5 / A4 to the printer driver; needs a **real test print** on the office printer | S + owner | Today the user chooses the paper in the dialog and loads the tray |
 
+## 2b. Planned for release 2.9.0
+
+*Owner decision 2026-12-27: these go into the release after 2.8.0. 2.8.0 stays exactly as tested.*
+
+| # | Task | Effort | Why |
+|---|---|---|---|
+| T1 | **`created_at` / `updated_at` on the main tables (migration v8)** — `customers`, `suppliers`, `invoices`, both order tables, `quick_sales` and the four ledger tables get both; `products` gets only `created_at`. Filled by database triggers (`shared/timestampTriggers.js`), UTC text like `products.updated_at`; **old rows stay NULL**, invoice `status` changes never count as an update, **no UI in this release**. Full plan: [`docs/created-updated-at-implementation.md`](./created-updated-at-implementation.md) (all owner questions answered) | M | Owner request; v8 is appended after v7, which stays frozen once 2.8.0 ships |
+| T2 | The accounts-list balance column (see **N8** above) is also marked "next release" — **decided 2026-12-28: N8 goes into 2.9.0** (page P1, with the new grid) | S–M | Owner request 2026-12-26 |
+
 ## 3. Features requested by the owner (not started)
 
 | # | Request | Effort | Notes |
@@ -47,6 +56,7 @@
 | F8 | Optional "created on / changed on" columns | S | |
 | F9 | **Phase 2 — Supplier Bill Scanner (OCR)** | L | Full plan: `docs/bill-scanner-implementation.md` — do not start unless asked |
 | F10 | **Phase 2 — Voice input** on the item forms | L | Full plan: `docs/voice-input-implementation.md` — do not start unless asked |
+| F11 | **Send on WhatsApp** from the shared print dialog (PDF to the clipboard + opens the customer's chat; one click + `Ctrl+V` + `Enter`) | M | Plan: `docs/whatsapp-send-implementation.md`. **Scheduled 2026-12-28:** after the Invoice page slice (P7), release 2.11.0 (tracker item E11) |
 
 ## 4. Known gaps and decisions left open on purpose
 
