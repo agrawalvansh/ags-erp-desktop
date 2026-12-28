@@ -1,7 +1,7 @@
 # Plan: `created_at` / `updated_at` on the main tables (migration v8)
 
 **Status: planned and approved (decisions in section 9), not started. Target: release 2.9.0** (owner decision 2026-12-27; listed as T1 in `docs/To-Do.md`).
-Written 2026-12-27. **2.8.0 is released and the owner approved starting it (2026-12-28): it is item F-B1 in `docs/TRACKER.md`, part of the Foundation (Phase 1) of release 2.9.0.** It is a separate migration **v8**, never an edit of v7; the later migration for linked orders is v9.
+Written 2026-12-27. **2.8.0 is released and the owner approved starting it (2026-12-28): it is item E3-6 in `docs/TRACKER.md` (the backend phase, run through the harness), part of release 2.9.0.** It is a separate migration **v8**, never an edit of v7; the later migration for linked orders is v9.
 Effort: **M** (about a day: migration + triggers + tests + real-data rehearsal).
 
 ## 1. Goal

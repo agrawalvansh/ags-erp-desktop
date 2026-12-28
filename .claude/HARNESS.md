@@ -1,8 +1,8 @@
 # AGS harness
 
-**Version:** 1.0.0
+**Version:** 1.1.0
 
-**Status:** v1 built on branch `feat/harness-v1`; under independent review, then owner review. Not yet published to `main`.
+**Status:** v1.1.0 on branch `feat/harness-v1`: built, independently reviewed (developer + product manager), fixed. Waiting for the owner's review; not yet published to `main`.
 
 A skills-first agentic delivery process for the AGS ERP desktop app: one main agent wears each role's hat through a stage skill, hands off through files, stops at the owner's gates, and calls ONE separate agent (the independent reviewer) twice per change. Hooks enforce the hard rules.
 
@@ -11,11 +11,12 @@ A skills-first agentic delivery process for the AGS ERP desktop app: one main ag
 ## Map
 | What | Where |
 |---|---|
-| Conductor + stage skills (the roles' hats) | `.claude/skills/ags-deliver`, `ags-analyze`, `ags-design`, `ags-ui-craft`, `ags-test-plan`, `ags-build`, `ags-verify`, `ags-close`, `ags-improve` |
+| Conductor + stage skills (the roles' hats) | `.claude/skills/ags-deliver`, `ags-analyze`, `ags-design`, `ags-ui-craft`, `ags-test-plan`, `ags-build`, `ags-verify`, `ags-close` |
+| Owner-started skills | `ags-release` (build for the shop), `ags-improve` (patch the harness) |
 | App knowledge for every stage | `.claude/skills/ags-erp-knowledge` (+ `references/`) |
 | The one separate agent | `.claude/agents/ags-reviewer.md` (procedure: skill `ags-review`) |
-| Hooks (hard rules) | `.claude/hooks/*.js`, wired in `.claude/settings.json`, tests in `.claude/hooks/tests/`, frozen-migration manifest `.claude/hooks/frozen.json` |
-| Working folder per change | `.delivery/changes/CHG-nnn/` (templates in `.delivery/templates/`) |
+| Hooks (hard rules) + permission rules | `.claude/hooks/*.js`, wired in `.claude/settings.json`, tests in `.claude/hooks/tests/`, frozen-migration manifest `.claude/hooks/frozen.json` |
+| Working folder per change | `.delivery/changes/CHG-nnn/` (templates in `.delivery/templates/`); the active one is named in `.delivery/ACTIVE` |
 | Live board | `docs/TRACKER.md` |
 | Checks | `npm run harness:check` (structure, docs, secrets, frozen manifest) · `npm run test:harness` (hook tests) |
 | Rules the app must keep | `.claude/CLAUDE.md`, `.claude/skills/ags-erp-knowledge/references/invariants.md` |

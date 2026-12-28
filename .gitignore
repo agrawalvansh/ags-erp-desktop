@@ -43,3 +43,6 @@ docs/changes.md
 skills-lock.json
 # private working notes (open-source contribution candidates), kept only on the owner's PC
 docs/open-source-contribution-candidates.md
+
+# harness maintenance marker (local, never committed)
+.delivery/MAINTENANCE

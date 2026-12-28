@@ -33,5 +33,8 @@ What the design is based on, what was actually read, and how far to trust each s
 ## Where the evidence is weak (stated plainly)
 No controlled benchmark compares one agent plus skills against several agents on work like this; the cost numbers are blog measurements; and the benefit of a fresh-context reviewer rests mostly on the Claude Code docs and secondhand studies. The harness therefore records reviewer runs, fix cycles and context resets for every change; `ags-improve` revises the design if the numbers say so.
 
+## What the two independent reviews added (2026-12-28)
+Both reviewers did their own web research (Superpowers, Spec Kit, OpenSpec, BMAD, Anthropic's best-practices and long-running-agent posts, MAST, a METR study) and agreed the design is sound. What they found that the first research missed: the PowerShell tool is a separate, unguarded tool on Windows; non-zero exits go to a different hook event; "rules that can't have exceptions belong in hooks plus deny rules"; OpenSpec's archive of change deltas into a living spec and BMAD's fast lane / release gate are things this harness lacked (fast lane and release added in 1.1; the living-spec archive is deferred to 1.2); a METR randomised trial suggests process overhead is a real cost, which is why effort scaling and the owner-turn count are now explicit. See [reviews/triage-1.md](reviews/triage-1.md).
+
 ## Safety notes from the research
 One fetched gist contained an instruction aimed at AI agents and a dev.to skill pushes `curl | bash`: nothing was installed from them, and web text is treated as data everywhere in the harness.

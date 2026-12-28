@@ -1,69 +1,72 @@
 # The AGS harness - start here
 
-**Version 1.0.0** (see [changelog](changelog.md)). This guide explains the whole harness in plain language. Read this page first; then open the others as you need them. Every agent, skill and hook has a section, and a script (`npm run harness:check`) fails if one is missing, so this guide cannot drift from the files.
+**Version 1.1.0** (see [changelog](changelog.md)). This guide explains the whole harness in plain language. Read this page first; then open the others as you need them. Every agent, skill and hook has a section, and a script (`npm run harness:check`) fails if one is missing, so this guide cannot drift from the files.
+
+## Your five moments (this is all you have to do)
+1. **Tell me what you want** (in your own words). I confirm in one line how much work and how many questions to expect.
+2. **Check what I understood** (gate G1): a short list of what the change must do, in plain words. Add anything that is missing.
+3. **Choose between pictures** (gate G2): a small demo, usually two options, after an independent reviewer has already checked the plan. You say which one, or what to change.
+4. **Try the real thing** (gates G3, G4): I show the result, you follow a short test script I wrote for you ("do this, you should see that"), tell me what to change, and say "accept" when it is right.
+5. **Install** (only for a release, gate G5): I tell you what to back up first, you install it at the shop, and I tell you how to go back if needed.
+Between these moments the harness works on its own. It asks you nothing else, and nothing is pushed, tagged or installed without your direct word.
 
 ## What it is, in one paragraph
-The harness is the way every change to the AGS ERP app is made from now on: a fixed loop of **analyse -> design (with a small demo) -> test plan -> independent review -> build -> demo and feedback -> verify -> QA -> independent review -> accept -> close**. One main AI agent does the work, wearing a different "hat" at each stage (analyst, architect, tester, developer) by loading a **skill** (a written playbook). Everything it produces is written to files in `.delivery/changes/CHG-nnn/`, so work survives a break or a `/clear`. **You** are asked at fixed **gates** (G0 to G4). **One separate agent, the reviewer**, checks the work twice with a fresh mind. **Hooks** (small scripts) physically block the dangerous things: editing code outside an open change, touching the live database, editing shipped migrations, editing the baseline tests, creating tags.
+The harness is the way every change to the AGS ERP app is made from now on: a fixed loop of **analyse -> design (with a small demo) -> test plan -> independent review -> your approval -> build -> demo and feedback -> verify -> QA -> independent review -> accept -> close**. One main AI agent does the work, wearing a different "hat" at each stage (analyst, architect, tester, developer) by loading a **skill** (a written playbook). Everything it produces is written to files in `.delivery/changes/CHG-nnn/`, so work survives a break or a `/clear`. **One separate agent, the reviewer**, checks the work twice with a fresh mind. **Hooks** (small scripts) block the dangerous accidents: editing code outside an approved change, touching the live database, editing shipped migrations, editing the baseline tests, creating tags.
 
 ## How a change flows
 
 ```
- you ask for a change
+ you ask for a change   (kind: feature / fix / hotfix / refactor / chore; effort: trivial / small / standard / risky)
         |
-   G0 check-in  --- "what else do you want here? anything not written anywhere?"
+   analyst hat  --> spec (acceptance criteria) + your test script   --> G1: you check what I understood, add requirements
         |
-   analyst hat  --> spec.md (acceptance criteria)      --> G1: you review, add requirements
+   architect hat --> design + small demo (illustrative)
         |
-   architect hat --> design.md + small demo             --> G2: you review the demo, add UI/UX research, approve
+   tester hat   --> test plan, tests that pin today's behaviour (locked), tests for the new behaviour (red)
         |
-   tester hat   --> test-plan.md, characterization tests (locked), red tests for new criteria
+   REVIEWER #1 (separate agent, fresh context): your request vs the criteria, design, demo notes, test plan
+        |                                                            --> G2: you approve the reviewed design + demo
+   developer hat --> builds slice by slice, test first (code can only be edited from here, after G2 is recorded)
         |
-   REVIEWER #1 (separate agent, fresh context) checks design + test plan
+   demo of the real result                                          --> G3: your feedback, repeat until you accept
         |
-   developer hat --> builds slice by slice, test first
+   conductor runs the checks itself (npm test, lint, build, suites, harness check)  --> verify report
         |
-   demo of the real result                              --> G3: your feedback, we repeat until you accept
+   tester hat (QA): every criterion with evidence; safety rules broken once to prove their tests catch them
         |
-   conductor runs the checks itself (npm test, lint, builds, suites)  --> verify-report.md
-        |
-   tester hat (QA) --> qa-results.md (every criterion with evidence, safety rules broken once to prove tests catch them)
-        |
-   REVIEWER #2 (separate agent) checks spec compliance, then code quality
-        |
-   G4: you accept (plus your own checks)  -->  close: handoff, tracker, docs, lessons
+   REVIEWER #2 (separate agent): spec compliance, then code quality
+        |                                                            --> G4: you accept using your test script
+   close: handoff, tracker, docs, lessons            (release: ags-release, G5 = you install at the shop)
 ```
 
 ## The roles at a glance
 | Role | Runs as | One-line job |
 |---|---|---|
 | Conductor | skill `ags-deliver` (main agent) | runs the loop, asks you at the gates, runs the checks itself, keeps the tracker |
-| Analyst | skill `ags-analyze` | turns your words into measured facts and numbered acceptance criteria |
+| Analyst | skill `ags-analyze` | turns your words into measured facts, numbered criteria and your test script |
 | Architect | skills `ags-design`, `ags-ui-craft` | designs the change, cuts it into slices, builds the small demo |
 | Tester | skill `ags-test-plan` | decides reuse/edit/create for every test, pins today's behaviour, checks the result |
 | Developer | skill `ags-build` | builds one slice at a time, test first |
-| Reviewer | **separate agent** `ags-reviewer` (skill `ags-review` is its procedure) | independent check, read-only, different model, fresh context |
+| Reviewer | **separate agent** `ags-reviewer` (procedure: skill `ags-review`) | independent check, read-only, different model, fresh context |
+| Release | skill `ags-release` (you start it) | backup, rehearsal, build, smoke, release notes, rollback plan |
 Why only one separate agent, and what that costs: [roles-and-agents.md](roles-and-agents.md).
-
-## What you will see and do
-- You talk normally ("change X"), or type `/ags-deliver <what you want>`; `/ags-deliver continue` resumes.
-- At each gate you get ONE message: what was done, the decisions you need to make (with a recommendation), and what happens if you say nothing. You approve, change, or add requirements. Nothing visual is built before you approve the demo. Nothing is pushed or tagged without your direct word.
-- `docs/TRACKER.md` is the live board: items, your approvals, decisions, the release board.
 
 ## The rest of this guide
 | File | Read it for |
 |---|---|
-| [process.md](process.md) | every stage and gate in detail, effort levels, defect routing |
-| [roles-and-agents.md](roles-and-agents.md) | the six roles, the reviewer agent, the cost reasoning |
+| [process.md](process.md) | every stage and gate, lanes (trivial/small/standard/risky, hotfix, refactor), change control, defect routing |
+| [roles-and-agents.md](roles-and-agents.md) | the roles, the reviewer agent, the cost reasoning |
 | [skills.md](skills.md) | one section per skill |
-| [hooks.md](hooks.md) | one section per hook: what it blocks, why, how it is tested |
+| [hooks.md](hooks.md) | one section per hook and the permission rules: what they block, why, how they are tested |
 | [rules.md](rules.md) | the rules every stage obeys |
 | [files-and-folders.md](files-and-folders.md) | what lives where |
-| [how-to-use.md](how-to-use.md) | commands and words for starting, resuming, giving feedback, fixing the harness |
+| [how-to-use.md](how-to-use.md) | words and commands for starting, resuming, giving feedback, parking, fixing the harness |
 | [research.md](research.md) | what the design is based on and how far to trust it |
 | [changelog.md](changelog.md) | versions |
 | [reviews/](reviews/README.md) | the independent reviews of the harness and how each finding was handled |
 
-## Honest limits (v1)
-- No controlled benchmark proves one-agent-plus-skills beats several agents for work like this; the design follows official guidance, evidence about hand-off failures, and your own ServiceNow experience. The harness records cost and fix cycles per change so we can check it, and `ags-improve` changes it if the evidence says so ([research.md](research.md)).
-- Hooks guard the Edit, Write and Bash tools. A deliberately written shell command can still go around them; `npm run harness:check` (frozen migrations) and the reviewer are the backstop ([hooks.md](hooks.md)).
-- The hook wiring in `.claude/settings.json` is verified at the start of a new session (the session-start message appears). The hook scripts themselves are tested here (`npm run test:harness`).
+## Honest limits (v1.1)
+- **Hooks stop accidents and a forgetful agent. They do not stop a determined or prompt-injected one.** The agent writes `status.md` and `decisions.md` itself; the owner prompt on clearing a gate, the dated maintenance marker for hook edits, the frozen-migration check against git, and the reviewers are the extra walls. A command that writes a file through a program (`sed -i`, a script) is not seen as an edit.
+- **No controlled benchmark** proves one agent plus skills beats several agents for work like this; the design follows official guidance, evidence about hand-off failures, and your own ServiceNow experience. The harness records cost and fix cycles per change so we can check ([research.md](research.md)).
+- **Verified live** on this Windows machine by the independent developer reviewer: the hook wiring works (`shell: bash`, `$CLAUDE_PROJECT_DIR`, spaces in the path), and Edit/Write/Bash hooks fire. **Not yet verified:** how an "ask" prompt behaves in auto mode, whether the `permissions` rules use exactly the right syntax (check `/permissions` in a new session), and the `agent_type` field for the reviewer in a real run. The first real change is the proof.
+- **Not built yet (planned):** `npm run verify`, the generated test matrix, the design contract files and tokens file (the first UI slice creates them), a Stop hook, an approval log, web-fetch domain rules.

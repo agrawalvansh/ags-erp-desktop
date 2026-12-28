@@ -1,4 +1,18 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(git tag *)",
+      "PowerShell(git tag *)",
+      "Bash(git push --force*)",
+      "PowerShell(git push --force*)",
+      "Edit(docs/erp-PROD.db)",
+      "Read(docs/erp-PROD.db)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "PowerShell(git push *)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -12,19 +26,27 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "shell": "bash", "timeout": 15, "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-protected-files.js\"" }
+          { "type": "command", "shell": "bash", "timeout": 15, "onFailure": "block", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-protected-files.js\"" }
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "shell": "bash", "timeout": 15, "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-bash.js\"" }
+          { "type": "command", "shell": "bash", "timeout": 15, "onFailure": "block", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-bash.js\"" }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          { "type": "command", "shell": "bash", "timeout": 15, "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-test-output.js\"" }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
         "hooks": [
           { "type": "command", "shell": "bash", "timeout": 15, "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-test-output.js\"" }
         ]

@@ -9,4 +9,6 @@
 - **Live DB**: a previous code version already migrated the live file and one row was corrupted; never write to it. Use the pristine copy `docs/erp-PROD.db` (git-ignored) only via read-only rehearsal tooling.
 - **Pre-existing lint noise**: 29 `react-hooks/exhaustive-deps` warnings are known and intentional in places; do not "fix" them blindly (To-Do D7).
 - **`replaceState` / scroll timers**: effects that scroll to the edited row keep timers inside the effect; navigating re-runs the effect and cancels them. Move the timers into a ref before switching to `navigate(..., { replace: true, state: {} })` (To-Do D6).
-- **Hooks only guard the Edit/Write/Bash tools.** A command like `sed -i` or a node script that rewrites `db.js` bypasses the file hook: `npm run harness:check` (frozen manifest) is the backstop; run it in `ags-verify`.
+- **Hooks guard Edit / Write / MultiEdit and the Bash and PowerShell tools** (verified live on this Windows machine). A command that writes a file through a program (`sed -i`, `node script.js`, `python`) is not seen as an edit: `npm run harness:check` (frozen manifest, also compared with the release commit in git) is the backstop and `ags-verify` runs it every time. Hooks stop accidents and a forgetful agent, not a determined or prompt-injected one.
+- **A hook that blocks wrongly**: read its message; if it is a real false block, log it in `.delivery/skill-feedback.md` and ask the owner; do not work around it.
+- **Window flakes** are logged in `.delivery/flakes.md`.

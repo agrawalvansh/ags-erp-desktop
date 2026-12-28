@@ -1,10 +1,16 @@
 'use strict';
 // Shared helpers for the harness hooks. Plain Node, no dependencies. Used by every script in .claude/hooks/.
 // A hook never throws: on anything unexpected it lets the action through (exit 0) rather than blocking work by accident,
-// EXCEPT in the places that are explicitly "fail closed" (the frozen-migration guard cannot read db.js).
+// EXCEPT where it is explicitly "fail closed" (the frozen-migration guard when it cannot read db.js). The two guards are
+// additionally wired with onFailure "block" in settings.json, so a crash or timeout of a guard blocks instead of allowing.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+
+// Legal stages of a change, in order (see docs/harness/process.md). parked / cancelled are terminal like closed.
+const STAGES = ['intake', 'analyzed', 'designed', 'test-planned', 'design-reviewed', 'building', 'built', 'verified', 'qa-done', 'final-reviewed', 'closed'];
+const TERMINAL = ['closed', 'parked', 'cancelled'];
+const LOWER_KEYS = ['stage', 'waiting_for', 'effort', 'kind'];
 
 /** Read the JSON the harness pipes into a hook. Returns {} when there is none or it is not JSON. */
 function readInput() {
@@ -29,56 +35,89 @@ function projectRoot(input) {
   return path.resolve((input && input.cwd) || process.cwd());
 }
 
-/** Repo-relative path with forward slashes, or null when the path is outside the repo. */
+/**
+ * Repo-relative path with forward slashes, or null when the path is outside the repo.
+ * Handles the Windows extended-length prefix and maps a worktree under .claude/worktrees/<name>/ back to the repo layout.
+ * Use `.toLowerCase()` of the result for rule matching: NTFS paths are case-insensitive.
+ */
 function relPath(root, p) {
   if (!p) return null;
-  const abs = path.resolve(root, String(p));
-  const rel = path.relative(root, abs);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  return rel.split(path.sep).join('/');
+  const clean = String(p).replace(/^\\\\\?\\/, '').replace(/^\/\/\?\//, '');
+  const abs = path.resolve(root, clean);
+  const rel = path.relative(root, abs).split(path.sep).join('/');
+  if (rel === '' || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel) || /^[a-z]:/i.test(rel)) return null;
+  return rel.replace(/^\.claude\/worktrees\/[^/]+\//i, '');
 }
 
-/** Minimal front matter reader: the `key: value` lines between the first two `---` lines. */
+/** Front matter reader: `key: value` lines between the first two `---` lines. Strips trailing `# comments` and quotes. */
 function frontMatter(text) {
   const out = {};
-  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+  const lines = String(text).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
   if (lines[0].trim() !== '---') return out;
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() === '---') break;
     const m = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(lines[i]);
-    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '').trim();
+    if (!m) continue;
+    let v = m[2].trim();
+    const q = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(v);
+    v = q ? q[2] : v.replace(/\s+#.*$/, '').trim();
+    out[m[1]] = LOWER_KEYS.includes(m[1]) ? v.toLowerCase() : v;
   }
   return out;
 }
 
+const ISO = /^\d{4}-\d{2}-\d{2}/;
+const localDate = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+
+function readChange(base, id) {
+  try {
+    const fm = frontMatter(fs.readFileSync(path.join(base, id, 'status.md'), 'utf8'));
+    if (!fm.stage) return null;
+    return { id, dir: path.join(base, id), fm, stageValid: STAGES.includes(fm.stage) || TERMINAL.includes(fm.stage) };
+  } catch (e) { return null; }
+}
+
 /**
- * The open change: the newest .delivery/changes/CHG-nnn whose status.md has a stage other than `closed`.
- * @returns {{id:string, dir:string, fm:object}|null}
+ * The active change: the one named in .delivery/ACTIVE (written by the conductor), else the open change with the newest
+ * valid ISO `updated` date. Terminal stages (closed, parked, cancelled) are not open. `others` = how many other open changes.
+ * @returns {{id:string, dir:string, fm:object, stageValid:boolean, others:number}|null}
  */
 function openChange(root) {
   const base = path.join(root, '.delivery', 'changes');
   let names = [];
   try { names = fs.readdirSync(base).filter((n) => /^CHG-\d+$/.test(n)); } catch (e) { return null; }
-  const open = [];
-  for (const n of names) {
-    try {
-      const fm = frontMatter(fs.readFileSync(path.join(base, n, 'status.md'), 'utf8'));
-      if (fm.stage && fm.stage !== 'closed') open.push({ id: n, dir: path.join(base, n), fm });
-    } catch (e) { /* a change folder without status.md is ignored */ }
-  }
+  const open = names.map((n) => readChange(base, n)).filter((c) => c && !TERMINAL.includes(c.fm.stage));
   if (!open.length) return null;
-  open.sort((a, b) => String(b.fm.updated || '').localeCompare(String(a.fm.updated || '')) || b.id.localeCompare(a.id));
-  return open[0];
+  let active = null;
+  try {
+    const want = fs.readFileSync(path.join(root, '.delivery', 'ACTIVE'), 'utf8').split(/\r?\n/)[0].trim();
+    active = open.find((c) => c.id === want) || null;
+  } catch (e) { active = null; }
+  if (!active) {
+    open.sort((a, b) => (ISO.test(b.fm.updated || '') ? b.fm.updated : '').localeCompare(ISO.test(a.fm.updated || '') ? a.fm.updated : '') || b.id.localeCompare(a.id));
+    active = open[0];
+  }
+  return { ...active, others: open.length - 1 };
 }
 
-/** Paths listed in the change's locked-tests.txt (one repo-relative path per line, # = comment). */
-function lockedTests(change) {
-  try {
-    return fs.readFileSync(path.join(change.dir, 'locked-tests.txt'), 'utf8')
-      .split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
-      .map((l) => l.replace(/\\/g, '/'));
-  } catch (e) { return []; }
+const normEntry = (s) => s.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+
+/** Patterns from locked-tests.txt: exact path, directory (trailing /) or glob (* and **). Returns [{raw, re}]. */
+function lockedEntries(change) {
+  let lines = [];
+  try { lines = fs.readFileSync(path.join(change.dir, 'locked-tests.txt'), 'utf8').split(/\r?\n/); } catch (e) { return []; }
+  return lines.map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((raw) => {
+    const e = normEntry(raw);
+    let src;
+    if (e.endsWith('/')) src = '^' + e.replace(/[.+^${}()|[\]\\]/g, '\\$&') + '.*';
+    else src = '^' + e.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*') + '$';
+    return { raw, re: new RegExp(src) };
+  });
 }
+const lockedTests = (change) => lockedEntries(change).map((e) => e.raw);
+const normalizeEntry = normEntry;
+/** True when the repo-relative path (any case) is covered by the change's locked baseline tests. */
+const isLocked = (change, rel) => lockedEntries(change).some((e) => e.re.test(rel.toLowerCase()));
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text).replace(/\r\n/g, '\n')).digest('hex');
 
@@ -98,20 +137,49 @@ function frozenRegion(text, max) {
   return src.slice(start, end + 5);
 }
 
+/** The helper every shipped migration calls: `function safeAddColumn(` up to its closing brace. null when not found. */
+function helperRegion(text) {
+  const src = String(text).replace(/\r\n/g, '\n');
+  const start = src.indexOf('function safeAddColumn(');
+  if (start < 0) return null;
+  const end = src.indexOf('\n}\n', start);
+  if (end < 0) return null;
+  return src.slice(start, end + 3);
+}
+
 /** Apply an Edit / MultiEdit / Write tool call to text and return what the file would contain. null = cannot tell. */
 function simulate(toolName, toolInput, current) {
   try {
-    if (toolName === 'Write') return String(toolInput.content);
+    const lf = (s) => String(s).replace(/\r\n/g, '\n');
+    if (toolName === 'Write') return lf(toolInput.content);
     const edits = toolName === 'MultiEdit' ? (toolInput.edits || []) : [toolInput];
-    let t = current;
+    let t = lf(current);
     for (const e of edits) {
       if (!e || typeof e.old_string !== 'string' || typeof e.new_string !== 'string') return null;
-      if (e.old_string === '') return null;
-      if (!t.includes(e.old_string)) return null;
-      t = e.replace_all ? t.split(e.old_string).join(e.new_string) : t.replace(e.old_string, () => e.new_string);
+      const o = lf(e.old_string); const n = lf(e.new_string);
+      if (o === '' || !t.includes(o)) return null;
+      t = e.replace_all ? t.split(o).join(n) : t.replace(o, () => n);
     }
     return t;
   } catch (err) { return null; }
+}
+
+/** Why code edits are not yet approved for this change (a speed bump: the agent writes decisions.md itself), or null. */
+function approvalMissing(change) {
+  const fm = change.fm;
+  if (fm.effort === 'trivial') return null;
+  let need; let label;
+  if (fm.kind === 'hotfix') { need = /hotfix[^\n]*\bgo\b/i; label = 'the owner\'s "hotfix go"'; }
+  else if (fm.kind === 'refactor' || fm.effort === 'small') { need = /\bG1\b[^\n]*approved/i; label = 'the owner\'s G1 approval'; }
+  else { need = /\bG2\b[^\n]*approved/i; label = 'the owner\'s G2 approval (design + demo + reviewed test plan)'; }
+  let text = '';
+  try { text = fs.readFileSync(path.join(change.dir, 'decisions.md'), 'utf8'); } catch (e) { text = ''; }
+  return need.test(text) ? null : `${label} is not recorded in ${change.id}/decisions.md`;
+}
+
+/** True while the owner's dated maintenance marker for harness work is on (first line = today's date). */
+function maintenanceOn(root) {
+  try { return fs.readFileSync(path.join(root, '.delivery', 'MAINTENANCE'), 'utf8').split(/\r?\n/)[0].trim() === localDate(); } catch (e) { return false; }
 }
 
 /** Block the tool call. The message goes back to the agent (exit code 2). */
@@ -128,7 +196,7 @@ function ask(reason) {
   process.exit(0);
 }
 
-/** Add a note to the agent's context after a tool call (PostToolUse). */
+/** Add a note to the agent's context after a tool call (PostToolUse / PostToolUseFailure). */
 function note(eventName, text) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: eventName, additionalContext: String(text) } }) + '\n');
   process.exit(0);
@@ -137,6 +205,6 @@ function note(eventName, text) {
 const FROZEN_FILE = path.join(__dirname, '..', 'frozen.json');
 
 module.exports = {
-  readInput, projectRoot, relPath, frontMatter, openChange, lockedTests, sha256, frozenRegion, simulate,
-  deny, ask, note, FROZEN_FILE,
+  STAGES, TERMINAL, readInput, projectRoot, relPath, frontMatter, localDate, openChange, lockedTests, lockedEntries, normalizeEntry, isLocked, sha256,
+  frozenRegion, helperRegion, simulate, approvalMissing, maintenanceOn, deny, ask, note, FROZEN_FILE,
 };

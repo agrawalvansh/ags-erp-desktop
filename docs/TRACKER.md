@@ -1,6 +1,6 @@
 # AGS ERP Desktop — TRACKER (the live board)
 
-*The "Jira in a file". Updated at the end of every slice (one page = one PR) and whenever you give a new instruction. Detailed specs stay in `docs/To-Do.md` and the implementation docs; every row below links its source ID. Plan of record: page-by-page cleanup (look + UX + backend + To-Do items + tests). No git tags are used for releases.*
+*The "Jira in a file". Updated at the end of every change and whenever you give a new instruction. Detailed specs stay in `docs/To-Do.md` and the implementation docs; every row links its source ID and (once opened) its `CHG-nnn`. Plan of record: harness first, then the test suite, the backend, and the UI in logical clusters; every change goes through the harness (`docs/harness/README.md`). No git tags are used for releases.*
 
 **Status values:** `Backlog` · `Ready` · `In progress` · `Awaiting your approval` · `In review` · `Done` · `Parked`
 **Last updated:** 2026-12-28
@@ -12,54 +12,57 @@
 | | |
 |---|---|
 | **Released** | 2.8.0 (merged to `main`, PR #1). Production runs 2.8.0 |
-| **Next release** | 2.9.0 — Foundation + P1–P3 (migration v8) |
-| **Current epic** | E0 Close 2.8.0 is **done**. Next: E1 Foundation (starts with F-A backend foundation on a branch) |
-| **Waiting on you** | Supplier ledger decimals decision (D-3, default: up to 2 decimals) |
+| **Next release** | 2.9.0: harness + test suite + backend (incl. whole rupees, migration v8) + UI foundation + Accounts |
+| **Current epic** | **E1 Harness** (branch `feat/harness-v1`): v1.1.0 built, independently reviewed, fixed. Next: your review, then publish to `main` |
+| **Waiting on you** | Read `docs/harness/README.md`, then open each agent, skill and hook and tell me the gaps (E1-6). Then say "publish" |
 | **Next build starts** | When the build gate in section 5 is met **and you say so** |
 
 ---
 
 ## 2. Epics and items
 
-### E0 — Close 2.8.0 (Phase 0, direct to `main`, no tag)
-| ID | Item | Type | Source | Status | Notes |
-|---|---|---|---|---|---|
-| E0-1 | Docs say v7 frozen / next migration v8; 2.8.0 notes say released | chore | — | Done | `.claude/CLAUDE.md`, `docs/migrations.md`, `docs/RELEASE_NOTES_2.8.0.md`. `docs/To-Do.md` header left as is (your pending edit) |
-| E0-2 | Green baseline of every check on clean `main` | chore | — | Done | `docs/audit/baseline-results.md` |
-| E0-3 | Create this tracker | chore | — | Done | |
-| E0-4 | `.gitignore`: track harness + `.claude` project files; keep `.claude/.me/`, `settings.local.json`, `skills-lock.json` ignored | chore | — | Ready | |
-| E0-5 | Privacy check of the tracked `docs/erp.db` | chore | To-Do D8 | Done | **Owner confirmed 2026-12-28:** `docs/erp.db` is hand-made test data only; the real-data copy used for testing is `docs/erp-PROD.db`, which is git-ignored. Nothing to remove |
-| E0-6 | Commit and push Phase 0 to `main` (no tag) | chore | — | Done | Commit `5c1c4f3` on `main`, no tag. Includes your pending docs (`To-Do.md` edit, `created-updated-at-implementation.md`, `whatsapp-send-implementation.md`), updated to match this plan |
-| E0-7 | Baseline recorded: 204 unit + all integration suites green; 2 window suites flaky on first run (screen/focus), green on re-run | chore | — | Done | `docs/audit/baseline-results.md` |
+### E0 - Close 2.8.0 (direct to `main`, no tag) - DONE
+Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next migration v8, tracker created, `docs/erp.db` confirmed test data, pushed to `main` (`5c1c4f3`, `20819ce`), no tag.
 
-### E1 — Foundation (Phase 1)
-| ID | Item | Type | Source | Status |
-|---|---|---|---|---|
-| F-A1 | `ipc/` folder + thin `ipcHandlers.js` facade + `ipc/common.js`; repoint 3 source-text tests | chore | F-02 | Backlog |
-| F-A2 | Transactions around payment/ledger writes + status recalculation; `maalCreate` number burn | bug | A-19 | Backlog |
-| F-A3 | 4 missing indexes | chore | C-04 | Backlog |
-| F-A4 | `main.cjs` bugs: duplicate `second-instance`, stray `process.exit(0)`, timers never cleared | bug | B-07 | Backlog |
-| F-A5 | Uniform response envelope + `src/api/client.js` | story | E-01, E-13 | Backlog |
-| F-A6 | `shared/ledgerAmount.js` — customer whole rupees > 0, supplier ≤ 2 decimals > 0, backend-enforced | story | A-08, D4 | Backlog |
-| F-B1 | Migration v8 `created_at` / `updated_at` (triggers) | story | T1 | Backlog |
-| F-C1 | `src/styles/tokens.css` with today's exact values + raw-colour ratchet test | story | G-01 | Backlog |
-| F-C2 | `DataGrid` (TanStack Table) + `useListPage` + `src/ui/` starter primitives | story | T1/G-07 | Backlog |
-| F-D1 | `npm run verify`; shared test helpers; test matrix; coverage; Playwright spike | chore | — | Backlog |
-| F-D2 | Harness-lite in `.claude/` (conductor, skills, hooks with tests) | chore | — | Backlog |
-
-### E2–E10 — Pages (Phase 2). Each page has a look-approval gate (see section 4).
-| Epic | Page | To-Do items in the same change | Status |
+### E1 - AI harness (branch `feat/harness-v1`; plan: build, review, you review, publish)
+| ID | Item | Status | Notes |
 |---|---|---|---|
-| E2 / P1 | Customer + Supplier account lists | N8, F6, D6, E-19, A-21, G-07, A-13 | Backlog |
-| E3 / P2 | Add/Edit customer & supplier + ledger entry forms | F5, E-07, A-16, unsaved-changes rules | Backlog |
-| E4 / P3 | Account detail / ledger (**Jama \| Maal side-by-side layout FROZEN**) | E-14, E-18, G-11, E-13, S1, A-04, E-20 | Backlog |
-| E5 / P4 | Price List + product form | E-08, A-22, A-23, A-25, A-26, A-27, G-10, D-01 | Backlog |
-| E6 / P5 | Quick Sales | N9, N11, A-18 hardening, D6 | Backlog |
-| E7 / P6 | Customer + Supplier Orders (migration v9 `linked_order_id`, both sides) | F4, A-12, A-14, A-05, A-15, E-23 | Backlog |
-| E8 / P7 | Invoice | F4, F7 (date only), A-24, A-11, A-28, E-24, E-01, G-06, E-21, D6, F3 | Backlog |
-| E9 / P8 | Notifications + reminders | N3, A-09, E-15, A-29, F3 | Backlog |
-| E10 / P9 | App shell (`main.cjs` split, dialogs, backups) | N2, G-03, G-04/05/06/08, E-16, B-02/04/05/07, N12 picks | Backlog |
-| E11 | **Send on WhatsApp** from the shared print dialog (`PrinterSelectionModal` + `usePdfActions`; recipient line on Invoice, Quick Sale, both Orders, both ledgers) — spec: `docs/whatsapp-send-implementation.md` | F11 — built right after P7 Invoice; look of the new button is shown for approval like every page | Backlog |
+| E1-1 | Build harness v1.0.0: 11 skills, 1 reviewer agent, 4 hooks, templates, `check-harness`, guide | Done | commit `8e2a020` |
+| E1-2 | Independent review: senior developer + product manager (fresh contexts, own web research) | Done | `docs/harness/reviews/review-1-dev.md`, `review-1-pm.md`; both CONDITIONAL, both kept the design |
+| E1-3 | Triage every finding and fix -> v1.1.0 | Done | `docs/harness/reviews/triage-1.md` (accepted / partly / deferred / rejected with reasons) |
+| E1-4 | Confirming review pass on the fixes | In progress | `docs/harness/reviews/review-2-verify.md` (first real run of the `ags-reviewer` agent) |
+| E1-5 | Hook wiring check in a new session (message `[AGS harness 1.1.0]` appears; `/permissions` lists the tag/push rules) | Backlog | needs a fresh session after publish |
+| E1-6 | **Your review**: README, then every agent, skill and hook; tell me the gaps | Awaiting your approval | |
+| E1-7 | Publish: merge `feat/harness-v1` into `main`, push (no tag) | Backlog | only on your word |
+| E1-8 | Deferred to 1.2: Stop hook, approval log, living-spec archive (OpenSpec style), docs de-duplication, web-fetch rules | Parked | see triage |
+
+### E2 - Test suite (through the harness; tester-led)
+| ID | Item | Status |
+|---|---|---|
+| E2-1 | Matrix `docs/audit/test-matrix.md`; triage of the 45 test files (keep+move / merge / retire); rename by feature | Backlog |
+| E2-2 | Shared helpers; harden flaky window suites; speed up `qs-to-invoice` (331 s); `npm run verify`; `c8` coverage; Playwright spike; e2e flows; break each safety rule once | Backlog |
+
+### E3 - Backend (through the harness; first change = whole rupees everywhere)
+| ID | Item | Source | Status |
+|---|---|---|---|
+| E3-1 | **Whole rupees everywhere** (decision D-3: supplier = customer): `shared/ledgerAmount.js`, backend validation for ledgers/payments/advances/charges, inline error in `WholeNumberInput`, plain amount boxes switched; a decimal is refused with a message, never rounded | A-08, D4, E-07 | Backlog |
+| E3-2 | `ipc/` folder + thin `ipcHandlers.js` + `ipc/common.js`; repoint 3 source-text tests | F-02 | Backlog |
+| E3-3 | Transactions around payment/ledger writes + status recalculation; `maalCreate` number burn | A-19 | Backlog |
+| E3-4 | 4 missing indexes; `main.cjs` bug fixes | C-04, B-07 | Backlog |
+| E3-5 | Response envelope + `src/api/client.js` | E-01, E-13 | Backlog |
+| E3-6 | Migration v8 `created_at` / `updated_at` | T1 | Backlog |
+| E3-7 | Per-domain modules, party factory, orders factory, one transliteration module, validation, `main/` split | F-01, A-08 | Backlog |
+
+### E4-E10 - UI in logical clusters (each runs the full loop; look approved at G2)
+| Epic | Cluster | To-Do items in the same change | Status |
+|---|---|---|---|
+| E4 | **C0 UI foundation**: tokens file + ratchet, `DataGrid`, `useListPage`, `Dialog` and starter primitives | G-01 start, G-07, G-03 start | Backlog |
+| E5 | **C1 Accounts** (customer + supplier lists, forms, ledger entry forms, detail/ledger; **Jama \| Maal layout FROZEN**) | N8, F6, D6, E-19, A-21, A-13, F5, E-07, A-16, E-14, E-18, G-11, E-13, S1, A-04, E-20 | Backlog |
+| E6 | **C2 Orders** (customer + supplier; builds PartyPicker + LineItemForm; migration v9 `linked_order_id` both sides) | F4, A-12, A-14, A-05, A-15, E-23, D6 | Backlog |
+| E7 | **C3 Sales documents** (Quick Sales + Invoice + convert; PDF kit) then **Send on WhatsApp** (`docs/whatsapp-send-implementation.md`) | N9, N11, A-18 hardening, F7, A-24, A-11, A-28, E-24, E-01, G-06, E-21, D6, F11 | Backlog |
+| E8 | **C4 Catalog** (Price List + product form) | E-08, A-22/23/25/26/27, G-10, D-01 | Backlog |
+| E9 | **C5 Notifications & reminders** | N3, A-09, E-15, A-29, F3 | Backlog |
+| E10 | **C6 App shell** (Layout, dialogs sweep, `main.cjs`, backups) | N2, G-03, G-04/05/06/08, E-16, B-02/04/05/07, N12 picks | Backlog |
 
 ---
 
@@ -92,8 +95,12 @@ Standing approvals: **Jama / Maal side-by-side tables stay exactly as they are**
 | 2026-12-27 | Installs from the planned list (TanStack Table, c8, Impeccable pinned, Playwright if the spike works) are pre-approved; anything else asks | You |
 | 2026-12-28 | `docs/erp.db` is hand-made test data; the real-data copy is `docs/erp-PROD.db` (git-ignored) | You |
 | 2026-12-28 | Push all pending docs with Phase 0 (To-Do edit, created/updated-at plan, WhatsApp plan) and update them to match this plan | You |
-| 2026-12-28 | WhatsApp send (F11) is scheduled: after P7 Invoice, release 2.11.0. Created/updated-at (T1) is Foundation item F-B1 (v8). N8 goes into 2.9.0 (T2 decided) | You + me |
-| D-3 (open) | Supplier ledger amounts: up to 2 decimals (my default) or whole rupees? | You |
+| 2026-12-28 | WhatsApp send (F11) is built right after the Invoice work inside cluster C3 Sales documents (tracker E7, release 2.10.0). Created/updated-at (T1) is backend item E3-6 (migration v8). N8 goes into 2.9.0 with C1 Accounts (T2 decided) | You + me |
+| 2026-12-28 | **D-3 decided:** supplier ledger amounts are whole rupees like customers; a decimal shows an error everywhere (backend + every amount box), nothing is silently rounded or dropped | You |
+| 2026-12-28 | Order of work: close 2.8.0 -> build the AI harness -> you review and publish it -> test suite -> backend -> UI in logical clusters; every change goes through the harness; before every phase I ask you for inputs | You |
+| 2026-12-28 | Harness design: one main agent + skills, ONE separate reviewer agent (twice per change); independent review of the harness itself by a developer and a product manager before you see it | You + me (researched) |
+| 2026-12-28 | Test suite is one stable project suite organised by feature; the tester decides reuse / edit / create; existing e2e tests are valued and kept | You |
+| 2026-12-28 | v1.1.0: review #1 moved before your G2; lanes added (trivial/small/standard/risky, hotfix, refactor, release); G0 folded into G1 inside a cluster (you still get the check-in at the start of every phase/cluster) | Triage of the two reviews |
 
 ---
 
@@ -102,9 +109,9 @@ Standing approvals: **Jama / Maal side-by-side tables stay exactly as they are**
 | Release | Contents | Migration | State |
 |---|---|---|---|
 | **2.8.0** | Quick-sale customer details, Convert to Invoice (ad-hoc lines), migrations v1–v6 removed, dependency upgrade, Price List tick-box | v7 | **Released** |
-| **2.9.0** | Foundation (E1) + P1 lists + P2 forms + P3 ledger | v8 | Planned |
-| **2.10.0** | P4 Price List + P5 Quick Sales + P6 Orders | v9 | Planned |
-| **2.11.0** | P7 Invoice + P8 Notifications + P9 App shell + **E11 Send on WhatsApp** | — | Planned |
+| **2.9.0** | Harness + test suite + backend (whole rupees, v8) + C0 UI foundation + C1 Accounts | v8 | Planned |
+| **2.10.0** | C2 Orders + C3 Sales documents (incl. Send on WhatsApp) | v9 | Planned |
+| **2.11.0** | C4 Catalog + C5 Notifications + C6 App shell | — | Planned |
 
 **Build gate (all must be true before a build starts, and the build starts only on your word):**
 1. Every item of the release is `Done`; no open P0/P1 finding.
