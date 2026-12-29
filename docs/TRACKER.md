@@ -37,14 +37,18 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | E1-8 | Deferred to 1.2: Stop hook, approval log, living-spec archive (OpenSpec style), docs de-duplication, web-fetch rules | Parked | see triage |
 | E1-9 | Skill-writing guide + `ags-write-skill` + audit of the 12 harness skills (v1.2.0) | Done, awaiting reviews | `docs/harness/skill-writing-guide.md`, `docs/harness/reviews/skill-audit-1.md` |
 | E1-10 | Craft packs: `ags-code-craft`, `ags-backend-craft`, `ags-integration-craft`, `ags-test-craft`, extended `ags-ui-craft` (minimal code is a measured rule, with a coverage gate) | Done, awaiting reviews | `.claude/skills/ags-*-craft/` |
-| E1-11 | Independent reviews of v1.2.0: senior developer + product manager, triage, confirming pass | In progress | `docs/harness/reviews/review-3-*.md` |
-| E1-12 | `scripts/code-size-report.js` (lines per file, near-duplicate pairs, delta vs baseline), as a `chore` change through the harness | Backlog | needs a change folder because `scripts/` is protected |
+| E1-11 | Independent reviews of v1.2.0: senior developer + product manager, triage, confirming pass | Reviews done, fixes applied; confirming pass next | `docs/harness/reviews/review-3-dev.md`, `review-3-pm.md`, `triage-3.md` |
+| E1-12 | Size report (non-blank lines, files over 600, customer/supplier twin similarity, delta against a git ref) | Done in 1.2.0 as `.claude/skills/ags-code-craft/scripts/size-report.js` (bundled with the skill, so it is not application code); a baseline file in `docs/audit/` is created in the test-suite phase | `node .claude/skills/ags-code-craft/scripts/size-report.js --vs <ref>` |
 
 ### E2 - Test suite (through the harness; tester-led)
 | ID | Item | Status |
 |---|---|---|
 | E2-1 | Matrix `docs/audit/test-matrix.md`; triage of the 45 test files (keep+move / merge / retire); rename by feature | Backlog |
 | E2-2 | Shared helpers; harden flaky window suites; speed up `qs-to-invoice` (331 s); `npm run verify`; `c8` coverage; Playwright spike; e2e flows; break each safety rule once | Backlog |
+| E2-3 | **First slice of the test phase: decouple `db.js` from Electron** (open the DB by path instead of `require('electron').app.getPath` at load) so handler/DB tests run under plain `node --test` with built-in coverage (better-sqlite3 13 is Node-API and loads in plain Node; verified 2026-12-29). `db.js` is startup code: protect with the startup guard tests | Backlog | from review-3-dev F5 |
+| E2-4 | **Component-test harness for React pages** (no jsdom/Testing Library/Vitest today): without it a page shrink is blocked. Candidates: Vitest + Testing Library + jsdom (new install, owner approval) or Playwright (pre-approved if the spike works) | Backlog | review-3-dev F7; owner decision needed |
+| E2-5 | Coverage: measure the baseline first (unit suite now, handlers after E2-3), then the owner sets ONE floor; per-area targets only after numbers exist | Backlog | review-3-pm P9 |
+| E2-6 | Convert the regex-over-source safety tests (`ipcParity`, `ledgerIdentityGuard`, `invoiceStatus`, `wholeRupeeGate`) to behaviour tests once E2-3 exists | Backlog | review-3-dev F16 |
 
 ### E3 - Backend (through the harness; first change = whole rupees everywhere)
 | ID | Item | Source | Status |
@@ -53,6 +57,11 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | E3-2 | `ipc/` folder + thin `ipcHandlers.js` + `ipc/common.js`; repoint 3 source-text tests | F-02 | Backlog |
 | E3-3 | Transactions around payment/ledger writes + status recalculation; `maalCreate` number burn | A-19 | Backlog |
 | E3-4 | 4 missing indexes; `main.cjs` bug fixes | C-04, B-07 | Backlog |
+| E3-8 | **Real backups**: a failed pre-migration backup stops the migration and the copy is verified; scheduled, rotated `db.backup()` into a folder the owner can see; a restore step in the user guide | review-3-dev F8 / Missing 3 | Backlog (highest business risk) |
+| E3-9 | File logging (rotating log in `userData/logs`), `uncaughtException`/`unhandledRejection` and `render-process-gone` handlers | review-3-dev Missing 4 | Backlog |
+| E3-10 | `fix`: call `app.setAppUserModelId(<appId>)` so Windows reminder toasts show in the installed build (needs an installer test) | review-3-dev F9 | Backlog; owner to approve |
+| E3-11 | Electron hardening: `will-navigate` + `setWindowOpenHandler` deny, a CSP `<meta>`, explicit `sandbox: true`, sender check by URL, then fuses; verify with `smoke:packaged` | review-3-dev F2, F10 | Backlog |
+| E3-12 | Lint for the minimal-code rules (`max-lines` warn at 600, `complexity`, react-hooks v7 rules) and, with owner approval, `jscpd`/`knip` as read-only reports | review-3-dev Missing 6 | Backlog |
 | E3-5 | Response envelope + `src/api/client.js` | E-01, E-13 | Backlog |
 | E3-6 | Migration v8 `created_at` / `updated_at` | T1 | Backlog |
 | E3-7 | Per-domain modules, party factory, orders factory, one transliteration module, validation, `main/` split | F-01, A-08 | Backlog |

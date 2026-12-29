@@ -17,7 +17,7 @@ function run() {
   try {
     const m = /^\*\*Version:\*\*\s*(\S+)/m.exec(fs.readFileSync(path.join(root, '.claude', 'HARNESS.md'), 'utf8'));
     if (m) version = m[1];
-  } catch (e) { return; } // no harness in this folder: stay silent
+  } catch { return; } // no harness in this folder: stay silent
   const change = C.openChange(root);
   const lines = [`[AGS harness ${version}] state at ${clean(input.source || 'session start', 40)}`];
   if (!change) {

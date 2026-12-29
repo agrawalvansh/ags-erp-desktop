@@ -7,8 +7,8 @@ Sources: Fowler "Practical Test Pyramid" (partly summarised by the fetch tool) a
 ## Levels in this repo
 | Level | Where / how | Sees | Cost |
 |---|---|---|---|
-| Unit | `tests/unit`, plain Node (`npm test`, ~18 s) | pure rules in `shared/` and `src/utils/` (money, status, formatting, parsers) | cheap |
-| Integration | `tests/integration`, inside Electron on a temp DB | handlers + SQL + triggers + migrations | medium (one suite ~330 s) |
+| Unit | `tests/unit`, plain Node (`npm test`) | pure rules in `shared/` and `src/utils/` (money, status, formatting, parsers) | cheap |
+| Integration | `tests/integration`, on a temp DB (inside Electron today, see `commands.md`) | handlers + SQL + triggers + migrations | medium (the slowest suite is minutes) |
 | Window | real Electron windows | what only a real screen shows: focus, layout freeze, dialogs, print | slow, focus-sensitive |
 | Packaged smoke | `dist-smoke`, `smoke:packaged` | the built app starts and opens its DB | slow, few |
 

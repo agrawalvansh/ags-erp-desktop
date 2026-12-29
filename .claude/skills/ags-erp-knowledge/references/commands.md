@@ -14,4 +14,4 @@
 | Run the app | `npm run dev` (full build + Electron relaunch, no HMR) | |
 
 Planned: `npm run verify` (lint, a11y lint, unit, integration, window suites last) arrives with the test-suite phase; until then the conductor runs the list above (`ags-verify`).
-Native-module note: `better-sqlite3` is built for Electron's ABI, so DB tests run via `electron tests/...`, not plain `node`.
+Native-module note (corrected 2026-12-29, verified by running it): `better-sqlite3` 13 is a Node-API addon and loads in plain Node as well as in Electron. The integration suites run inside Electron today only because `db.js` calls `require('electron').app.getPath(...)` when it loads. Opening the DB by path instead would let handler and DB tests run under plain `node --test` with built-in coverage (tracker E2-2, first slice of the test-suite phase).

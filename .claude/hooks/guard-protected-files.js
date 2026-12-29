@@ -42,7 +42,7 @@ const FULL_LANE = (fm) => ['standard', 'risky'].includes(fm.effort) && !['hotfix
 function checkStatus(root, rel, key, tool, ti) {
   const file = path.join(root, rel);
   let current = null;
-  try { current = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); } catch (e) { current = null; }
+  try { current = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); } catch { current = null; }
   const after = C.simulate(tool, ti, current === null ? '' : current);
   if (after === null) return; // the edit cannot apply anyway
   const nf = C.frontMatter(after);
@@ -97,13 +97,13 @@ function run() {
 
   // 3. frozen migrations
   let manifest = null;
-  try { manifest = JSON.parse(fs.readFileSync(C.FROZEN_FILE, 'utf8')); } catch (e) { manifest = null; }
+  try { manifest = JSON.parse(fs.readFileSync(C.FROZEN_FILE, 'utf8')); } catch { manifest = null; }
   if (manifest && Object.keys(manifest.files || {}).some((f) => f.toLowerCase() === key)) {
     C.deny(`Blocked: ${rel} belongs to a migration that has shipped (frozen). Never edit it. If it truly has a bug, tell the owner; a fix is a new migration appended after it.`);
   }
   if (manifest && key === 'db.js') {
     let current = '';
-    try { current = fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n'); } catch (e) { current = ''; }
+    try { current = fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n'); } catch { current = ''; }
     const after = C.simulate(tool, ti, current);
     if (after === null) {
       C.deny('Blocked: db.js holds the frozen migrations and this edit could not be checked (old_string not found or not exact). Re-read db.js and retry with an exact edit.');
@@ -132,7 +132,7 @@ function run() {
   const lk = LOCKFILE.exec(key);
   if (lk) {
     let stage = null;
-    try { stage = C.frontMatter(fs.readFileSync(path.join(root, '.delivery', 'changes', lk[1].toUpperCase(), 'status.md'), 'utf8')).stage; } catch (e) { stage = null; }
+    try { stage = C.frontMatter(fs.readFileSync(path.join(root, '.delivery', 'changes', lk[1].toUpperCase(), 'status.md'), 'utf8')).stage; } catch { stage = null; }
     if (stage && !LOCKFILE_STAGES.includes(stage)) {
       C.deny(`Blocked: the list of locked baseline tests is written only while the tester works (stages ${LOCKFILE_STAGES.join(', ')}), not in "${stage}". Changing it later is a decision for the owner (decisions.md).`);
     }

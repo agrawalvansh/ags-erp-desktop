@@ -47,7 +47,7 @@ function hook(script, input, root) {
     input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root },
   });
   let ask = null;
-  try { const j = JSON.parse(r.stdout); ask = j.hookSpecificOutput && j.hookSpecificOutput.permissionDecision; } catch (e) { ask = null; }
+  try { const j = JSON.parse(r.stdout); ask = j.hookSpecificOutput && j.hookSpecificOutput.permissionDecision; } catch { ask = null; }
   return { code: r.status, out: r.stdout, err: r.stderr, ask };
 }
 const edit = (file, extra = {}) => ({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'a', new_string: 'b' }, ...extra });

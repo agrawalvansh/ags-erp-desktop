@@ -2,7 +2,7 @@
 
 Contents: size table · known duplicates · where to start · rules for new code
 
-Measured 2026-12-28 from `git ls-files` and the 2026-12-27 backend audit (`.claude/skills/ags-erp-knowledge/references/code-map.md`). Re-measure before relying on a number; a size report script is planned (see the tracker) and will replace this table.
+Measured 2026-12-28 (re-checked 2026-12-29 by the senior-developer review: file sizes and counts below were true) from `git ls-files` and the 2026-12-27 backend audit (`ags-erp-knowledge/references/code-map.md`, the one place that holds counts). This table goes stale after the first clean-up: re-measure with `node .claude/skills/ags-code-craft/scripts/size-report.js` before relying on a number.
 
 ## Largest files (lines)
 | File | Lines | Note |
@@ -17,11 +17,22 @@ Measured 2026-12-28 from `git ls-files` and the 2026-12-27 backend audit (`.clau
 | Buyer / Supplier account lists | 488 / 476 | twins |
 Totals: about 17.6k lines in `src/` (js/jsx/css), about 5k lines of tests.
 
+## Twin pairs by the size script (2026-12-29, share of identical trimmed lines; a rough signal, not a verdict)
+| Pair | Similar | Non-blank lines |
+|---|---|---|
+| `CustomerOrder` / `SupplierOrder` (lists) | 93% | 472 / 471 |
+| `AddCustomerOrder` / `AddSupplierOrder` | 80% | 760 / 757 |
+| `BuyerAccountDetail` / `SupplierAccountDetail` | 76% | 957 / 976 |
+| `AddBuyerAccount` / `AddSupplierAccount` | 77% | 253 / 250 |
+| `BuyerAccount` / `SupplierAccount` (lists) | 71% | 458 / 445 |
+The raw line counts in the table above include blank lines; the script and the slice reports count **non-blank** lines (Invoice.jsx: 2,293 raw, 2,141 non-blank). The earlier "~95% identical" figure belongs to the order *handlers* in the 2026-12-27 audit, not to these screens, so a screen merge will leave more real differences than that figure suggests.
+
 ## Known duplicates
 - Customer vs supplier: orders (screens and handlers), account lists and detail pages, ledger entry forms (`AddAccountEntry` / `AddSupplierAccountEntry`), CRUD handlers (`getAll`, `update`, `checkDependencies`, `bulkDeleteEntries`).
 - Add-item form: copied in Invoice, Quick Sale and both order screens.
 - 13 hand-written `<table>` pages with the same search, sort, page and highlight state; about 53 hand-rolled modal usages.
-- Backend: document-number bump copied 5 times, order-item insert 4 times, paging boilerplate 4 times, notification message built in 3 places, transliteration in 2 copies.
+- Backend: document-number bump copied 5 times, order-item insert 4 times, paging boilerplate 4 times, notification message built in 3 places, transliteration in 2 copies (from the 2026-12-27 audit; re-verify when you start).
+- Modals: the earlier "about 53" counted usages; `fixed inset-0` overlay blocks number 27 in `src/**/*.jsx` today. Say which you count.
 
 ## Where to start (judgement: payoff against risk)
 1. Backend helpers that are pure and tiny (document-number bump, paging, order-item insert): safest, covered by the integration suite.

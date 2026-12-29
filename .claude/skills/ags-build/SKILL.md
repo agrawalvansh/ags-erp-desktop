@@ -21,7 +21,7 @@ Say in one line which slice you are building. Build **exactly one slice per invo
 
 ## How to build here
 - Money, ledger, invoice-status, migration, IPC and layout rules: `ags-erp-knowledge` (do not rely on memory). Check `.error` on every `window.api.invoke()` call site; multi-table writes in `db.transaction`; new IPC channels per the `add-ipc-handler` skill; schema changes only as an appended migration (never edit a shipped one).
-- Use temporary databases and the frozen clock in tests; never the live or PROD DB; never `git add -A`; do not commit unless `decisions.md` records the owner's permission for this change; never push or tag.
+- Use temporary databases and the frozen clock in tests; never the live or PROD DB; never `git add -A`; do not commit unless `decisions.md` records the owner's permission for this change (for a `refactor` the G1 question includes local commits per slice); never push or tag.
 - Invoke `ags-code-craft` and the pack for this slice (`ags-backend-craft`, `ags-ui-craft`, `ags-integration-craft`). Do the reuse search first: grep for an existing component, helper or handler and put the query and what you found in the slice report. A behaviour-preserving shrink follows its protocol (pin, extract, fold in, one kind of change per commit).
 - Run the slice's verify command and the related fast suites; read the full output (do not rely on a summary line). Lint touched files.
 

@@ -17,7 +17,7 @@ const exists = (...p) => fs.existsSync(path.join(root, ...p));
 const results = [];
 const fail = (msg) => results.push({ ok: false, msg });
 const pass = (msg) => results.push({ ok: true, msg });
-const ls = (dir) => { try { return fs.readdirSync(path.join(root, dir)); } catch (e) { return []; } };
+const ls = (dir) => { try { return fs.readdirSync(path.join(root, dir)); } catch { return []; } };
 const walk = (dir) => {
   const out = [];
   for (const n of ls(dir)) {
@@ -45,8 +45,19 @@ const doc = (n) => (exists('docs', 'harness', n + '.md') ? rd('docs', 'harness',
 
 // ---- version + changelog
 let version = null;
-try { version = /^\*\*Version:\*\*\s*(\S+)/m.exec(rd('.claude', 'HARNESS.md'))[1]; pass(`HARNESS.md version ${version}`); } catch (e) { fail('.claude/HARNESS.md missing or has no "**Version:** x.y.z" line'); }
+try { version = /^\*\*Version:\*\*\s*(\S+)/m.exec(rd('.claude', 'HARNESS.md'))[1]; pass(`HARNESS.md version ${version}`); } catch { fail('.claude/HARNESS.md missing or has no "**Version:** x.y.z" line'); }
 if (version) (doc('changelog').includes('## ' + version) ? pass : fail)(`docs/harness/changelog.md has a "## ${version}" entry`);
+// version strings quoted in the owner-facing guide must match HARNESS.md (the session hook prints this version; the wiring check compares it)
+if (version) {
+  const stale = [];
+  for (const f of walk('docs/harness').filter((x) => x.endsWith('.md') && !/changelog|[\\/]reviews[\\/]|research/.test(x))) {
+    for (const m of rd(f).matchAll(/\[AGS harness (\d+\.\d+\.\d+)\]|\*\*Version (\d+\.\d+\.\d+)\*\*|Honest limits \(v(\d+\.\d+\.\d+)\)/g)) {
+      const v = m[1] || m[2] || m[3];
+      if (v !== version) stale.push(`${fwd(f)} says ${v}`);
+    }
+  }
+  (stale.length ? fail : pass)(stale.length ? `stale version strings: ${stale.join('; ')}` : 'version strings in docs/harness match HARNESS.md');
+}
 
 // ---- agents
 const agents = ls('.claude/agents').filter((f) => f.endsWith('.md'));
@@ -139,10 +150,17 @@ const allFiles = walk('tests').map((f) => fwd(f).toLowerCase());
 for (const id of ls('.delivery/changes').filter((n) => /^CHG-\d+$/.test(n))) {
   const dir = path.join('.delivery', 'changes', id);
   let fm = null;
-  try { fm = C.frontMatter(rd(dir, 'status.md')); } catch (e) { changeProblems.push(`${id}: status.md missing`); continue; }
+  try { fm = C.frontMatter(rd(dir, 'status.md')); } catch { changeProblems.push(`${id}: status.md missing`); continue; }
   const legal = C.STAGES.includes(fm.stage) || ['parked', 'cancelled'].includes(fm.stage);
   if (!legal) changeProblems.push(`${id}: stage "${fm.stage}" is not legal`);
   if (!/^\d{4}-\d{2}-\d{2}/.test(fm.updated || '')) changeProblems.push(`${id}: "updated" is not a date`);
+  // a refactor must report size, reuse search and coverage in every slice report (ags-build, ags-code-craft rule 9)
+  if (fm.kind === 'refactor' && C.STAGES.indexOf(fm.stage) >= C.STAGES.indexOf('built')) {
+    for (const f of ls(dir).filter((n) => /^slice-.*-report\.md$/.test(n))) {
+      const t = rd(dir, f);
+      for (const need of ['Lines before', 'Reuse search', 'Coverage']) if (!t.includes(need)) changeProblems.push(`${id}: ${f} has no "${need}" row (refactor slice reports must show size, reuse search and coverage)`);
+    }
+  }
   if (fm.stage === 'closed') for (const f of FILES_CLOSED[fm.effort] || FILES_CLOSED.standard) if (!exists(dir, f)) changeProblems.push(`${id}: closed but ${f} is missing`);
   for (const e of C.lockedEntries({ dir: path.join(root, dir) })) {
     if (!allFiles.some((f) => e.re.test(f))) changeProblems.push(`${id}: locked-tests entry "${e.raw}" matches no test file`);
@@ -173,8 +191,8 @@ for (const f of [...walk('.claude').filter((x) => !fwd(x).includes('/.me/') && !
 try {
   const tracked = execFileSync('git', ['ls-files', '.delivery/MAINTENANCE'], { cwd: root, encoding: 'utf8' }).trim();
   (tracked ? fail : pass)(tracked ? '.delivery/MAINTENANCE is tracked by git (it is a local marker: remove it from git)' : 'maintenance marker is not committed');
-} catch (e) { pass('maintenance marker check skipped (git not available)'); }
-if (exists('.delivery', 'MAINTENANCE')) { try { if (rd('.delivery', 'MAINTENANCE').split(/\r?\n/)[0].trim() === C.localDate()) pass('note: harness maintenance marker is ON today (delete .delivery/MAINTENANCE when the work is done)'); } catch (e) { /* ignore */ } }
+} catch { pass('maintenance marker check skipped (git not available)'); }
+if (exists('.delivery', 'MAINTENANCE')) { try { if (rd('.delivery', 'MAINTENANCE').split(/\r?\n/)[0].trim() === C.localDate()) pass('note: harness maintenance marker is ON today (delete .delivery/MAINTENANCE when the work is done)'); } catch { /* ignore */ } }
 
 // ---- frozen migrations: working files and the release commit in git
 try {

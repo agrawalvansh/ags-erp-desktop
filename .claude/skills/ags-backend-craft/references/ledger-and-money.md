@@ -5,9 +5,9 @@ Contents: money rules · ledger rules · status · reconciliation checks · what
 Sources: Modern Treasury "Enforcing immutability in your double-entry ledger" and Square "Books" (full text; vendor blogs, medium confidence); the project's own `CLAUDE.md` invariants and owner decisions (authoritative here).
 
 ## Money
-- Payments, ledger amounts, charges and advances: **whole rupees**, integer. A decimal is refused with a message in the backend **and** in every amount box (decision D-3: supplier equals customer). Never rounded or dropped silently.
-- Rates up to 2 decimals, quantities 3, line amount 3 decimals, invoice total rounded **once**, half-up, in `shared/invoiceTotals.js`. The renderer never decides a stored total.
-- Format with `Intl.NumberFormat('en-IN')` for Indian grouping (lakh, crore); set fraction digits to 0 explicitly for whole rupees (the MDN page does not state INR defaults; verify the output in a test).
+The rules (whole rupees for payments, ledger amounts, charges and advances; rate and quantity precision; one half-up rounding in `shared/invoiceTotals.js`; the renderer never decides a stored total; a decimal is refused, never rounded silently, decision D-3) live in `ags-erp-knowledge/references/invariants.md` only. Added here:
+- Formatting helpers are in `src/utils/formatMoney.js` (`formatWhole`, `formatRupees`, `formatRate`, `formatRateRupees`, `formatExact`, `plainNumberText`); there is no single `formatMoney`. Rates and exact amounts keep decimals on purpose.
+- `Intl.NumberFormat('en-IN')` groups in lakh and crore (MDN example). Show 0 decimals only where the data is whole: legacy supplier rows carry paise (the ledger PDF layout test says "with paise as before"), and rounding them for display hides a real difference.
 
 ## Ledger
 - Append-only in spirit: both vendor posts correct mistakes with a reversing or adjusting entry and keep the trail; Square has no update statements except on one mutable summary table. Neither post describes the enforcement mechanism, so **the trigger layer here is this project's own design**, not a vendor recipe.

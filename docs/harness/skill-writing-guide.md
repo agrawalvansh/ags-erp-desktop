@@ -40,15 +40,15 @@ Only `name` and `description` are needed. The rest is optional and several field
 
 | Field | Rule |
 |---|---|
-| `name` | Lowercase letters, digits and hyphens, at most 64 characters, matches the folder name. No "anthropic" or "claude". Prefix with `ags-` for harness skills. Prefer a name that says the activity (`ags-write-skill`, `ags-code-craft`). |
+| `name` | Lowercase letters, digits and hyphens, at most 64 characters, matches the folder name. No "anthropic" or "claude". Prefix with `ags-` for harness skills. Prefer a name that says the activity (`ags-write-skill`, `ags-code-craft`). Anthropic's page prefers gerund names (`writing-skills`); the `ags-` prefix plus an activity noun is accepted here. |
 | `description` | The trigger. At most 1,024 characters (the official limit; Claude Code allows up to 1,536 for description + `when_to_use` in its listing). Third person. What it does **and** when to use it, key use case first. No XML tags. |
 | `disable-model-invocation: true` | For skills only the owner may start (release, improve, write-skill). Such a skill also cannot be preloaded into an agent. |
-| `argument-hint` | Autocomplete hint such as `"<change folder> [mode]"`. Claude-Code-only: if a skill is ever uploaded to claude.ai or the API, any key outside `name, description, license, compatibility, metadata, allowed-tools` is a hard error. |
+| `argument-hint` | Autocomplete hint such as `"<change folder> [mode]"`. Claude-Code-only: a skill uploaded to claude.ai or the API may reject keys outside `name, description, license, compatibility, metadata, allowed-tools` (reported by one fetch, unverified). |
 | `allowed-tools` | Tools usable without a prompt while the skill runs. Give the least that works. In auto mode a classifier can still block a listed command. |
 | `context: fork` + `agent` | Run the skill as a task in a subagent. Only for skills that are an explicit task; guidance-only skills return nothing useful this way. |
 | `paths` | Glob patterns that activate the skill for matching files. |
 
-Bad YAML does not fail loudly: the skill loads with no description and never triggers. Keep the opening `---` on line 1 and check with `claude plugin validate .claude/skills` (Claude Code 2.1.233 or later) or `claude --debug`.
+Bad YAML does not fail loudly: the skill loads with no description and never triggers. Keep the opening `---` on line 1 and run `claude --debug` to see a parse error. (One fetch of the Claude Code skills page reported a `claude plugin validate .claude/skills` check from version 2.1.233 and a hard upload error for unknown keys on claude.ai; the independent reviewer did not find either on the page. Treat both as **unverified** until run.)
 
 ## 4. Description recipe
 

@@ -48,10 +48,10 @@ Say so ("the hook blocked X wrongly", "the analyst skipped Y"). It is logged in 
 npm run harness:check     # structure, docs coverage, wiring, secrets, frozen migrations (also against git), change folders
 npm run test:harness      # hook and wiring tests (pass + block case for every rule)
 ```
-To confirm the hooks are active in a new session: the first message shows `[AGS harness 1.1.1]` and whether a change is open. With no change open, an attempt to edit application code is refused with instructions. `/permissions` shows the deny/ask rules (check that the `git tag` and `git push` rules are listed).
+To confirm the hooks are active in a new session: the first message shows `[AGS harness 1.2.0]` and whether a change is open. With no change open, an attempt to edit application code is refused with instructions. `/permissions` shows the deny/ask rules (check that the `git tag` and `git push` rules are listed).
 
 ## After the harness is published (do this once)
-Start a **new** session in the project folder and check three things: (1) the first message shows `[AGS harness 1.1.1]` and "No change is open"; (2) `/permissions` lists the deny rules for `git tag` and force-push and the ask rule for `git push`; (3) asking the AI to edit a file under `src/` is refused with the message about the open change. Tell me if any of the three is missing: that is a wiring problem, not a rule problem. (Tracker item E1-5.)
+Start a **new** session in the project folder and check three things: (1) the first message shows `[AGS harness 1.2.0]` and "No change is open"; (2) `/permissions` lists the deny rules for `git tag` and force-push and the ask rule for `git push`; (3) asking the AI to edit a file under `src/` is refused with the message about the open change. Tell me if any of the three is missing: that is a wiring problem, not a rule problem. (Tracker item E1-5.)
 
 ## What the harness will never do without you
 Push, tag, commit (it asks), touch the live database or the PROD copy, change a shipped migration, build a look you have not approved, install anything at the shop, or decide a business/money rule.

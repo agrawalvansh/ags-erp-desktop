@@ -14,5 +14,8 @@ Sources: W3C APG "Dialog (modal)" pattern (full text, high confidence). The app 
 ## Destructive confirmations
 Initial focus goes to the **least destructive** button (Cancel). Confirm only money-destructive actions (delete an invoice, remove a ledger entry); do not confirm routine saves. The text says what will be deleted and that it cannot be undone.
 
+## Default: the native `<dialog>` element (needs a spike)
+`dialog.showModal()` gives, in Chromium (so in Electron), the top layer, an inert background, a focus trap, Esc to close, focus return and a styleable `::backdrop`, with no JavaScript: rules 1-3 above are what it does natively (review-3-dev F13; not yet tried against this repo). The default for the modal clean-up is therefore native `<dialog>` plus thin wrappers for confirm and form dialogs; hand-roll a primitive only for what it cannot do, and say why. `popover` is the same idea for menus. A spike must run the existing `dialog-focus` and `paper-dialog` window suites before the plan is final.
+
 ## In this app
-About 53 hand-rolled modal usages exist (`DeleteConfirmModal`, `NavigationWarningModal`, `PrinterSelectionModal`, many inline). The shrink target is one modal primitive that implements rules 1-5, and thin wrappers for confirm and form dialogs. The overlay is solid (no glass blur). Change them together with the cluster that owns the screens, with the demo approved first; the dialog-focus suites are the safety net.
+27 `fixed inset-0` overlay blocks exist in `src/**/*.jsx` (an earlier count of "about 53" counted usages; say which you count). Examples: `DeleteConfirmModal`, `NavigationWarningModal`, `PrinterSelectionModal` and many inline. `src/utils/dialogFocus` already exists. The overlay is solid (no glass blur). Change them together with the cluster that owns the screens, with the demo approved first; the dialog-focus suites are the safety net.

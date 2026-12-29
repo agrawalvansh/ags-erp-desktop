@@ -17,7 +17,7 @@ function readInput() {
   try {
     const raw = fs.readFileSync(0, 'utf8');
     return raw.trim() ? JSON.parse(raw) : {};
-  } catch (e) {
+  } catch {
     return {};
   }
 }
@@ -74,7 +74,7 @@ function readChange(base, id) {
     const fm = frontMatter(fs.readFileSync(path.join(base, id, 'status.md'), 'utf8'));
     if (!fm.stage) return null;
     return { id, dir: path.join(base, id), fm, stageValid: STAGES.includes(fm.stage) || TERMINAL.includes(fm.stage) };
-  } catch (e) { return null; }
+  } catch { return null; }
 }
 
 /**
@@ -85,14 +85,14 @@ function readChange(base, id) {
 function openChange(root) {
   const base = path.join(root, '.delivery', 'changes');
   let names = [];
-  try { names = fs.readdirSync(base).filter((n) => /^CHG-\d+$/.test(n)); } catch (e) { return null; }
+  try { names = fs.readdirSync(base).filter((n) => /^CHG-\d+$/.test(n)); } catch { return null; }
   const open = names.map((n) => readChange(base, n)).filter((c) => c && !TERMINAL.includes(c.fm.stage));
   if (!open.length) return null;
   let active = null;
   try {
     const want = fs.readFileSync(path.join(root, '.delivery', 'ACTIVE'), 'utf8').split(/\r?\n/)[0].trim();
     active = open.find((c) => c.id === want) || null;
-  } catch (e) { active = null; }
+  } catch { active = null; }
   if (!active) {
     open.sort((a, b) => (ISO.test(b.fm.updated || '') ? b.fm.updated : '').localeCompare(ISO.test(a.fm.updated || '') ? a.fm.updated : '') || b.id.localeCompare(a.id));
     active = open[0];
@@ -105,11 +105,12 @@ const normEntry = (s) => s.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLow
 /** Patterns from locked-tests.txt: exact path, directory (trailing /) or glob (* and **). Returns [{raw, re}]. */
 function lockedEntries(change) {
   let lines = [];
-  try { lines = fs.readFileSync(path.join(change.dir, 'locked-tests.txt'), 'utf8').split(/\r?\n/); } catch (e) { return []; }
+  try { lines = fs.readFileSync(path.join(change.dir, 'locked-tests.txt'), 'utf8').split(/\r?\n/); } catch { return []; }
   return lines.map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((raw) => {
     const e = normEntry(raw);
     let src;
     if (e.endsWith('/')) src = '^' + e.replace(/[.+^${}()|[\]\\]/g, '\\$&') + '.*';
+    // eslint-disable-next-line no-control-regex
     else src = '^' + e.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*') + '$';
     return { raw, re: new RegExp(src) };
   });
@@ -161,7 +162,7 @@ function simulate(toolName, toolInput, current) {
       t = e.replace_all ? t.split(o).join(n) : t.replace(o, () => n);
     }
     return t;
-  } catch (err) { return null; }
+  } catch { return null; }
 }
 
 /** Why code edits are not yet approved for this change (a speed bump: the agent writes decisions.md itself), or null. */
@@ -176,13 +177,13 @@ function approvalMissing(change) {
   else if (fm.kind === 'refactor' || fm.effort === 'small') { need = row('[^|\\n]*\\bG1\\b[^|\\n]*\\|[^\\n]*(?<!not )(?<!un)\\bapproved\\b'); label = 'the owner\'s G1 approval'; }
   else { need = row('[^|\\n]*\\bG2\\b[^|\\n]*\\|[^\\n]*(?<!not )(?<!un)\\bapproved\\b'); label = 'the owner\'s G2 approval (design + demo + reviewed test plan)'; }
   let text = '';
-  try { text = fs.readFileSync(path.join(change.dir, 'decisions.md'), 'utf8'); } catch (e) { text = ''; }
+  try { text = fs.readFileSync(path.join(change.dir, 'decisions.md'), 'utf8'); } catch { text = ''; }
   return need.test(text) ? null : `${label} is not recorded in ${change.id}/decisions.md`;
 }
 
 /** True while the owner's dated maintenance marker for harness work is on (first line = today's date). */
 function maintenanceOn(root) {
-  try { return fs.readFileSync(path.join(root, '.delivery', 'MAINTENANCE'), 'utf8').split(/\r?\n/)[0].trim() === localDate(); } catch (e) { return false; }
+  try { return fs.readFileSync(path.join(root, '.delivery', 'MAINTENANCE'), 'utf8').split(/\r?\n/)[0].trim() === localDate(); } catch { return false; }
 }
 
 /** Block the tool call. The message goes back to the agent (exit code 2). */

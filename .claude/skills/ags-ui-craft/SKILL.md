@@ -6,7 +6,7 @@ argument-hint: "<change folder> [mode: demo | review]"
 
 # UI craft (used by the architect hat for demos and by the reviewer for look review)
 
-The owner wants a clean, custom, sleek, professional desktop UI, not generic AI output, and **approves every look before it is built**. Colours live in ONE file (`src/styles/tokens.css`; until the first UI slice creates it, use the values in `docs/design.md`). The **Jama | Maal side-by-side tables are frozen**. Marathi text, rupee amounts in Indian grouping and long names are normal data, not edge cases.
+The owner wants a clean, custom, sleek, professional desktop UI, not generic AI output, and **approves every look before it is built**. Colours live in ONE file as Tailwind 4 `@theme` variables (`src/styles/tokens.css`, so utility classes derive from them; the JSX holds roughly 1,800 hex literals today, per review-3-dev; until the first UI slice creates it, use the values in `docs/design.md`). The **Jama | Maal side-by-side tables are frozen**. Marathi text, rupee amounts in Indian grouping and long names are normal data, not edge cases.
 
 ## Likely "AI slop" tells in this app (confirm each against the real screen before proposing a fix)
 135-degree gradient buttons with a large shadow; `active:scale-95` on everything; translucent blur ("glass") dialog overlays; 10-11px uppercase labels; `rounded-xl/2xl` on everything; generic emerald/amber/rose palette classes; one-line "No X found." empty states; spinner-only loading; duplicated hand-rolled modals; hard-coded hex colours instead of tokens; low-contrast grey text.

@@ -17,4 +17,6 @@ Sources: react.dev "You Might Not Need an Effect" and "Choosing the State Struct
 The money rule says the renderer never decides a stored total: derived totals on screen are previews of what the backend will compute. The list pages repeat search/sort/page/highlight state and the add-item form is copied four times: both are candidates for a shared hook or component (`ags-code-craft`). Known conventions to keep: `savedRef.current = true` immediately before `navigate()` in confirmed-delete flows; clear router state with `navigate(..., { replace: true, state: {} })`.
 
 ## Limits
-Lint warns on 29 `react-hooks/exhaustive-deps` places that are known and intentional: do not "fix" them blindly (To-Do D7).
+Lint warns on 29 `react-hooks/exhaustive-deps` places that are known and intentional: do not "fix" them blindly (To-Do D7). React 19.2's `useEffectEvent` is the documented fix for the legitimate "run when X changes, but read the latest Y without re-running" cases behind many of them; use it when a case is taken up, with a test. `eslint-plugin-react-hooks` v7 (already in `package.json`) also ships compiler-derived rules worth enabling as errors-only in a lint change (judgement, not verified here).
+
+**Pending state convention (pick one):** a `pending` status value from `useTransition`/`useActionState` where a transition fits, otherwise one `status` state plus a ref guard against a second submit in async handlers.

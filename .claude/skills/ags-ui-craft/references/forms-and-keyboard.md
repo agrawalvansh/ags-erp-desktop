@@ -15,7 +15,7 @@ Sources: GOV.UK Design System "Text input" and NN/g "Web form design" (both full
 - Do not use `maxlength` (it blocks without telling the user and blocks pasted formatting); do not block paste.
 - Show the unit in the label as well as any prefix ("Amount received (Rs)"): screen readers do not read prefixes.
 - Whole rupees only for payments, ledger amounts, charges and advances: a decimal gets an inline error, never a silent rounding (D-3).
-- Display with `Intl.NumberFormat('en-IN')` grouping and 0 fraction digits for whole rupees; verify INR output in a test (the MDN page does not state INR defaults).
+- Display with the helpers in `src/utils/formatMoney.js` (`formatWhole`, `formatRupees`, `formatRate`, ...; they use `en-IN` grouping). Whole-rupee display only where the data is whole: legacy supplier rows carry paise and keep their decimals. Verify INR output in a test (the MDN page does not state INR defaults).
 
 ## Errors
 Message above or next to the field, naming the cause and one action, in the patterns GOV.UK uses: "Enter the amount received", "Amount must be a whole number, like 500", "Quantity must be 0.001 or more". Keep what the user typed; do not signal by colour alone (NN/g); move focus to the first error on submit (judgement).

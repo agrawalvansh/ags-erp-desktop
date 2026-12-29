@@ -1,6 +1,6 @@
 # The AGS harness - start here
 
-**Version 1.1.1** (see [changelog](changelog.md)). This guide explains the whole harness in plain language. Read this page first; then open the others as you need them. Every agent, skill and hook has a section, and a script (`npm run harness:check`) fails if one is missing, so this guide cannot drift from the files.
+**Version 1.2.0** (see [changelog](changelog.md)). This guide explains the whole harness in plain language. Read this page first; then open the others as you need them. Every agent, skill and hook has a section, and a script (`npm run harness:check`) fails if one is missing, so this guide cannot drift from the files.
 
 ## Your five moments (this is all you have to do)
 1. **Tell me what you want** (in your own words). I confirm in one line how much work and how many questions to expect.
@@ -8,6 +8,12 @@
 3. **Choose between pictures** (gate G2): a small demo, usually two options, after an independent reviewer has already checked the plan. You say which one, or what to change.
 4. **Try the real thing** (gates G3, G4): I show the result, you follow a short test script I wrote for you ("do this, you should see that"), tell me what to change, and say "accept" when it is right.
 5. **Install** (only for a release, gate G5): I tell you what to back up first, you install it at the shop, and I tell you how to go back if needed.
+
+### What changes for you in 1.2
+- **Almost nothing at the five moments.** For a *clean-up* change ("same behaviour, less code") you get one extra question at the start: how small is small enough. I propose a target from a measurement; you approve or change it. You are also asked once whether I may make local save-points (commits) per step; I never push.
+- **At the end you get one plain table:** files and lines before and after, tests before and after (and the coverage percentage, or "not measured yet"), and what was left duplicated on purpose.
+- **Words you may meet:** a *characterization test* is a test that records what the app does today, so a clean-up cannot change it by accident; a *shrink* is "same behaviour, fewer lines"; a *craft pack* is a short rulebook (code, UI, backend, integration, tests) that the AI loads for the part of the app it is working on.
+- **A new command for the AI's own lines:** `node .claude/skills/ags-code-craft/scripts/size-report.js` prints current line counts and the customer/supplier twin pairs, so a "this is smaller" claim can be checked.
 Between these moments the harness works on its own. It asks you nothing else, and nothing is pushed, tagged or installed without your direct word.
 
 ## What it is, in one paragraph
@@ -66,7 +72,7 @@ Why only one separate agent, and what that costs: [roles-and-agents.md](roles-an
 | [changelog.md](changelog.md) | versions |
 | [reviews/](reviews/README.md) | the independent reviews of the harness and how each finding was handled |
 
-## Honest limits (v1.1.1)
+## Honest limits (v1.2.0)
 - **Hooks stop accidents and a forgetful agent. They do not stop a determined or prompt-injected one.** The agent writes `status.md` and `decisions.md` itself; the owner prompts (clearing a gate, changing effort/kind, moving a change back), the dated maintenance marker for edits to the harness's own files, the frozen-migration check against git, and the reviewers are the extra walls. A command that writes a file through a program (`sed -i`, a script) is not seen as an edit, and the agent and skill files could be changed by a program too. The Read tool has no hook (only permission rules for the two database locations).
 - **No controlled benchmark** proves one agent plus skills beats several agents for work like this; the design follows official guidance, evidence about hand-off failures, and your own ServiceNow experience. The harness records cost and fix cycles per change so we can check ([research.md](research.md)).
 - **Verified live** on this Windows machine by two independent reviewer runs: the hook wiring works (`shell: bash`, `$CLAUDE_PROJECT_DIR`, spaces in the path); Edit/Write/Bash hooks fire; the failure hook fires on a failing command; the reviewer agent's `agent_type` reaches the hooks and its Bash limit refuses `curl`, `sed` and `od`; the deny rules are loaded. **Not yet verified:** how an "ask" prompt behaves when auto mode is on, the PowerShell tool live (only tested with simulated input), `onFailure: block`, and the exact path syntax of the live-folder permission rule (check `/permissions` in a new session). The first real change is the proof.
