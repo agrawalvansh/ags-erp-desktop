@@ -13,8 +13,8 @@
 |---|---|
 | **Released** | 2.8.0 (merged to `main`, PR #1). Production runs 2.8.0 |
 | **Next release** | 2.9.0: harness + test suite + backend (incl. whole rupees, migration v8) + UI foundation + Accounts |
-| **Current epic** | **E1 Harness** (branch `feat/harness-v1`): v1.2.0 built (guide + five craft packs), two independent reviews and a confirming pass done, fixed. Next: your review, then publish to `main` |
-| **Waiting on you** | Read `docs/harness/README.md`, then open each agent, skill and hook and tell me the gaps (E1-6). Then say "publish" (v1.2.0 now, or after the first real change: still open) |
+| **Current epic** | **E1 Harness**: v1.2.0 published to `main` (2026-12-29). Next epic: **E2 Test suite**, starting with its check-in and the spikes in `docs/testing-stack.md` |
+| **Waiting on you** | Open a **new** session and check the wiring (E1-5, see `docs/harness/how-to-use.md`); then say "start the test phase" and answer its check-in |
 | **Next build starts** | When the build gate in section 5 is met **and you say so** |
 
 ---
@@ -31,9 +31,9 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | E1-2 | Independent review: senior developer + product manager (fresh contexts, own web research) | Done | `docs/harness/reviews/review-1-dev.md`, `review-1-pm.md`; both CONDITIONAL, both kept the design |
 | E1-3 | Triage every finding and fix -> v1.1.0 | Done | `docs/harness/reviews/triage-1.md` (accepted / partly / deferred / rejected with reasons) |
 | E1-4 | Confirming review pass on the fixes | Done (v1.1.1) | `docs/harness/reviews/review-2-verify.md` (first real run of the `ags-reviewer` agent) |
-| E1-5 | Hook wiring check in a new session (message `[AGS harness 1.1.0]` appears; `/permissions` lists the tag/push rules) | Backlog | needs a fresh session after publish |
-| E1-6 | **Your review**: README, then every agent, skill and hook; tell me the gaps | Awaiting your approval | |
-| E1-7 | Publish: merge `feat/harness-v1` into `main`, push (no tag) | Backlog | only on your word |
+| E1-5 | Hook wiring check in a new session (message `[AGS harness 1.2.0]` appears; `/permissions` lists the tag/push rules) | Backlog | needs a fresh session after publish |
+| E1-6 | **Your review**: README, then every agent, skill and hook; tell me the gaps | Done: you approved publishing as is (2026-12-29); gaps from real use go to `.delivery/skill-feedback.md` | |
+| E1-7 | Publish: merge `feat/harness-v1` into `main`, push (no tag) | Done 2026-12-29 (fast-forward, no tag) | your word: "publish v1.2.0" |
 | E1-8 | Deferred to 1.2: Stop hook, approval log, living-spec archive (OpenSpec style), docs de-duplication, web-fetch rules | Parked | see triage |
 | E1-9 | Skill-writing guide + `ags-write-skill` + audit of the 12 harness skills (v1.2.0) | Done, awaiting reviews | `docs/harness/skill-writing-guide.md`, `docs/harness/reviews/skill-audit-1.md` |
 | E1-10 | Craft packs: `ags-code-craft`, `ags-backend-craft`, `ags-integration-craft`, `ags-test-craft`, extended `ags-ui-craft` (minimal code is a measured rule, with a coverage gate) | Done, awaiting reviews | `.claude/skills/ags-*-craft/` |
