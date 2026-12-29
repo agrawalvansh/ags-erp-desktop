@@ -1,0 +1,2 @@
+# Baseline tests locked for this change (read-only for the developer from the design-review stage on).
+# One repo-relative path per line. Written by the tester hat in ags-test-plan.

@@ -101,7 +101,7 @@ All standard scripts are in `package.json` (`dev`, `build`, `build:win`, `build:
 - `npm run dev` has no watch/HMR loop — it's a full `vite build` + Electron relaunch each time.
 - `postinstall` runs `electron-builder install-app-deps` to rebuild native modules (`better-sqlite3`) for Electron's Node ABI; skipping it causes native-module crashes at startup.
 
-Tests exist: `npm test` (unit, plain Node, ~140 tests) and `npm run test:integration:*` (inside Electron because of the better-sqlite3 ABI; the five **window** suites — sidebar, ledger-layout, date-input, dialog-focus, paper-dialog — open real windows, so run them once at the end of a change). Also `npm run lint` (0 errors expected), `npm run lint:a11y`, `npm run report:prod-readiness`. See `docs/testing.md`. A fix should come with a test, and a safety rule should be broken on purpose once to prove the test fails. `npm run test:integration:dist-smoke` runs the real built app (needs `npx vite build` first) and `npm run smoke:packaged` the packaged one (needs `npx electron-builder --dir -c.win.signAndEditExecutable=false`). Building needs **Node >= 22.12** (Vite 8, better-sqlite3 13). Window suites need the screen's focus: do not use the mouse / keyboard while they run.
+Tests exist: `npm test` (unit, plain Node, 204 tests) and `npm run test:integration:*` (run inside Electron today because `db.js` asks Electron for the data folder when it loads; `better-sqlite3` 13 itself is a Node-API addon that also loads in plain Node, verified 2026-12-29, so opening the DB by path is tracker item E2-3; the five **window** suites — sidebar, ledger-layout, date-input, dialog-focus, paper-dialog — open real windows, so run them once at the end of a change). Also `npm run lint` (0 errors expected), `npm run lint:a11y`, `npm run report:prod-readiness`. See `docs/testing.md`. A fix should come with a test, and a safety rule should be broken on purpose once to prove the test fails. `npm run test:integration:dist-smoke` runs the real built app (needs `npx vite build` first) and `npm run smoke:packaged` the packaged one (needs `npx electron-builder --dir -c.win.signAndEditExecutable=false`). Building needs **Node >= 22.12** (Vite 8, better-sqlite3 13). Window suites need the screen's focus: do not use the mouse / keyboard while they run.
 
 ## Design system
 
@@ -125,7 +125,13 @@ border-[#C3C6D7]/10 shadow-sm`. Primary buttons use a blue gradient
 - Pagination: Price List and the customer / supplier lists now load the whole matching list and page it on screen (jump to the edited row works there). Orders and Quick Sales lists still rely on the `returnedFromOrder` effect — see `docs/To-Do.md`.
 - `window.history.replaceState` is still used in 6 places (lists, Invoice, Quick Sale). Moving them to the navigation API needs the scroll timers reworked first (an effect cleanup would cancel them) — see `docs/To-Do.md`.
 
+## Working with the harness (every change goes through it)
+
+Changes to application code, tests, schema or UI are made through the AGS harness: start with `/ags-deliver <what you want>` (or `/ags-deliver continue`). One main agent wears the analyst / architect / tester / developer hats through the `ags-*` skills, hands off through files in `.delivery/changes/CHG-nnn/`, stops at the owner's gates (G0 check-in, G1 analysis, G2 design + demo, G3 feedback, G4 accept) and uses ONE separate agent, `ags-reviewer`, twice per change. Hooks (`.claude/hooks/`, also for the PowerShell tool) block: application code or test edits outside the active change in the right stage and without the owner's recorded approval, locked baseline tests, edits to shipped migrations (v1-v7) and `safeAddColumn`, writes to database files / the live AppData folder, `git tag`, and unasked pushes; edits to the hook files ask the owner. Review #1 comes BEFORE the owner's G2 approval. `/ags-release` and `/ags-improve` are started by the owner only. Full guide: `docs/harness/README.md`. Gaps in the harness itself go to `.delivery/skill-feedback.md`.
+
 ## Documentation index
+
+- `docs/harness/README.md` — the harness guide (process, roles, skills, hooks, rules, how to use)
 
 - `docs/features.md` — full 200+ feature catalog
 - `docs/design.md` — design system reference

@@ -1,7 +1,7 @@
 # Send on WhatsApp — implementation plan
 
 > **Status: planned and scheduled (2026-12-28), not implemented.** Written as a hand-over spec: whoever picks this up can build it without the chat that produced it.
-> **Schedule (owner decision 2026-12-28):** it is item **E11** in `docs/TRACKER.md`, built right **after the Invoice page slice (P7)** and shipped in **2.11.0**. It goes through the same page-slice rules as every page: characterization tests first, then the look of the new button is shown to the owner and approved before it is implemented.
+> **Schedule (owner decision 2026-12-28, updated with the harness plan):** it is part of **tracker epic E7 (cluster C3 Sales documents)**, built right **after the Invoice work** and shipped in **2.10.0**. It runs through the harness like every change: acceptance criteria, small demo of the new button approved by the owner before it is built, tests first.
 > The new option lives in the **shared print dialog**
 > (`PrinterSelectionModal` + `usePdfActions`), so it is one change that reaches every page that prints; each page only adds one line
 > (the recipient). Build it **after** the Invoice / Quick Sale UI polish is merged — the Invoice and Quick Sale pages are touched by both.

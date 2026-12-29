@@ -56,7 +56,7 @@
 | F8 | Optional "created on / changed on" columns | S | |
 | F9 | **Phase 2 — Supplier Bill Scanner (OCR)** | L | Full plan: `docs/bill-scanner-implementation.md` — do not start unless asked |
 | F10 | **Phase 2 — Voice input** on the item forms | L | Full plan: `docs/voice-input-implementation.md` — do not start unless asked |
-| F11 | **Send on WhatsApp** from the shared print dialog (PDF to the clipboard + opens the customer's chat; one click + `Ctrl+V` + `Enter`) | M | Plan: `docs/whatsapp-send-implementation.md`. **Scheduled 2026-12-28:** after the Invoice page slice (P7), release 2.11.0 (tracker item E11) |
+| F11 | **Send on WhatsApp** from the shared print dialog (PDF to the clipboard + opens the customer's chat; one click + `Ctrl+V` + `Enter`) | M | Plan: `docs/whatsapp-send-implementation.md`. **Scheduled 2026-12-28:** inside cluster C3 Sales documents after the Invoice work, release 2.10.0 (tracker epic E7) |
 
 ## 4. Known gaps and decisions left open on purpose
 

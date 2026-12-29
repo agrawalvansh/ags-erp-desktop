@@ -1,0 +1,9 @@
+{
+  "maxVersion": 7,
+  "dbRegionSha256": "5d9b82c883e287d7b0834b8fcbd1ad3c17ddb8f9d34cfe2174f88336ff3a53d0",
+  "helperSha256": "18235e2bd05550ff32e37bb3b31df756fcb01a766983494226d18c80a3a244d5",
+  "files": {
+    "shared/invoiceItemsAdhoc.js": "fb6c6c5870c13e73e509fa9ab13112be890d8a2453f297401659b50a49bae10c"
+  },
+  "releaseCommit": "2058a8e"
+}
