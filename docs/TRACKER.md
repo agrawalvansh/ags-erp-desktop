@@ -13,8 +13,8 @@
 |---|---|
 | **Released** | 2.8.0 (merged to `main`, PR #1). Production runs 2.8.0 |
 | **Next release** | 2.9.0: harness + test suite + backend (incl. whole rupees, migration v8) + UI foundation + Accounts |
-| **Current epic** | **E1 Harness** (branch `feat/harness-v1`): v1.1.0 built, independently reviewed, fixed. Next: your review, then publish to `main` |
-| **Waiting on you** | Read `docs/harness/README.md`, then open each agent, skill and hook and tell me the gaps (E1-6). Then say "publish" |
+| **Current epic** | **E1 Harness** (branch `feat/harness-v1`): v1.2.0 built (guide + five craft packs), two independent reviews and a confirming pass done, fixed. Next: your review, then publish to `main` |
+| **Waiting on you** | Read `docs/harness/README.md`, then open each agent, skill and hook and tell me the gaps (E1-6). Then say "publish" (v1.2.0 now, or after the first real change: still open) |
 | **Next build starts** | When the build gate in section 5 is met **and you say so** |
 
 ---
@@ -44,6 +44,7 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | ID | Item | Status |
 |---|---|---|
 | E2-1 | Matrix `docs/audit/test-matrix.md`; triage of the 45 test files (keep+move / merge / retire); rename by feature | Backlog |
+| E2-0 | **Test stack decided (D-4):** `node --test` for rules and handlers (after E2-3); Vitest + Testing Library for React pages; Playwright (`_electron`) to replace the home-made window scripts, with axe accessibility checks; Stryker only on money/ledger code; packaged smoke kept. **Spike first** (each is unverified for Electron 45 / Vite 8 / React 19): Playwright launching the app, Vitest on one real page, Stryker on `shared/invoiceTotals.js` | Backlog; verify before committing, switch if something better fits |
 | E2-2 | Shared helpers; harden flaky window suites; speed up `qs-to-invoice` (331 s); `npm run verify`; `c8` coverage; Playwright spike; e2e flows; break each safety rule once | Backlog |
 | E2-3 | **First slice of the test phase: decouple `db.js` from Electron** (open the DB by path instead of `require('electron').app.getPath` at load) so handler/DB tests run under plain `node --test` with built-in coverage (better-sqlite3 13 is Node-API and loads in plain Node; verified 2026-12-29). `db.js` is startup code: protect with the startup guard tests | Backlog | from review-3-dev F5 |
 | E2-4 | **Component-test harness for React pages** (no jsdom/Testing Library/Vitest today): without it a page shrink is blocked. Candidates: Vitest + Testing Library + jsdom (new install, owner approval) or Playwright (pre-approved if the spike works) | Backlog | review-3-dev F7; owner decision needed |
@@ -59,7 +60,7 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | E3-4 | 4 missing indexes; `main.cjs` bug fixes | C-04, B-07 | Backlog |
 | E3-8 | **Real backups**: a failed pre-migration backup stops the migration and the copy is verified; scheduled, rotated `db.backup()` into a folder the owner can see; a restore step in the user guide | review-3-dev F8 / Missing 3 | Backlog (highest business risk) |
 | E3-9 | File logging (rotating log in `userData/logs`), `uncaughtException`/`unhandledRejection` and `render-process-gone` handlers | review-3-dev Missing 4 | Backlog |
-| E3-10 | `fix`: call `app.setAppUserModelId(<appId>)` so Windows reminder toasts show in the installed build (needs an installer test) | review-3-dev F9 | Backlog; owner to approve |
+| E3-10 | `fix`: call `app.setAppUserModelId(<appId>)` so Windows reminder toasts show in the installed build (needs an installer test) | review-3-dev F9 | Parked: you will test the toast by hand and say if it fails (2026-12-29) |
 | E3-11 | Electron hardening: `will-navigate` + `setWindowOpenHandler` deny, a CSP `<meta>`, explicit `sandbox: true`, sender check by URL, then fuses; verify with `smoke:packaged` | review-3-dev F2, F10 | Backlog |
 | E3-12 | Lint for the minimal-code rules (`max-lines` warn at 600, `complexity`, react-hooks v7 rules) and, with owner approval, `jscpd`/`knip` as read-only reports | review-3-dev Missing 6 | Backlog |
 | E3-5 | Response envelope + `src/api/client.js` | E-01, E-13 | Backlog |
@@ -112,6 +113,10 @@ Standing approvals: **Jama / Maal side-by-side tables stay exactly as they are**
 | 2026-12-28 | **D-3 decided:** supplier ledger amounts are whole rupees like customers; a decimal shows an error everywhere (backend + every amount box), nothing is silently rounded or dropped | You |
 | 2026-12-28 | Order of work: close 2.8.0 -> build the AI harness -> you review and publish it -> test suite -> backend -> UI in logical clusters; every change goes through the harness; before every phase I ask you for inputs | You |
 | 2026-12-28 | Harness design: one main agent + skills, ONE separate reviewer agent (twice per change); independent review of the harness itself by a developer and a product manager before you see it | You + me (researched) |
+| 2026-12-29 | **D-4: keep all five craft packs, the skill-writing guide and `ags-write-skill`** (they load only when needed); each pack is judged by the first real change (which packs were loaded, whether skipped) | You |
+| 2026-12-29 | **D-5: test stack = the recommended layered setup** (see E2-0); verify during implementation whether something better fits, otherwise keep it | You |
+| 2026-12-29 | **D-6: list-page tables** use a shared hand-written `DataTable` first; TanStack Table only if it proves better at implementation time (read and pin the version first) | You |
+| 2026-12-29 | **D-7:** `.claude/CLAUDE.md` and `docs/testing.md` corrected (Electron/native-module statement, 204 unit tests); the Windows reminder toast is tested by hand by the owner | You |
 | 2026-12-28 | Test suite is one stable project suite organised by feature; the tester decides reuse / edit / create; existing e2e tests are valued and kept | You |
 | 2026-12-28 | v1.1.0: review #1 moved before your G2; lanes added (trivial/small/standard/risky, hotfix, refactor, release); G0 folded into G1 inside a cluster (you still get the check-in at the start of every phase/cluster) | Triage of the two reviews |
 
