@@ -37,7 +37,7 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | E1-8 | Deferred to 1.2: Stop hook, approval log, living-spec archive (OpenSpec style), docs de-duplication, web-fetch rules | Parked | see triage |
 | E1-9 | Skill-writing guide + `ags-write-skill` + audit of the 12 harness skills (v1.2.0) | Done, awaiting reviews | `docs/harness/skill-writing-guide.md`, `docs/harness/reviews/skill-audit-1.md` |
 | E1-10 | Craft packs: `ags-code-craft`, `ags-backend-craft`, `ags-integration-craft`, `ags-test-craft`, extended `ags-ui-craft` (minimal code is a measured rule, with a coverage gate) | Done, awaiting reviews | `.claude/skills/ags-*-craft/` |
-| E1-11 | Independent reviews of v1.2.0: senior developer + product manager, triage, confirming pass | Reviews done, fixes applied; confirming pass next | `docs/harness/reviews/review-3-dev.md`, `review-3-pm.md`, `triage-3.md` |
+| E1-11 | Independent reviews of v1.2.0: senior developer + product manager, triage, confirming pass | Done: both reviews and the confirming pass (CONDITIONAL, 0 blockers, 2 majors fixed) | `docs/harness/reviews/review-3-dev.md`, `review-3-pm.md`, `triage-3.md` |
 | E1-12 | Size report (non-blank lines, files over 600, customer/supplier twin similarity, delta against a git ref) | Done in 1.2.0 as `.claude/skills/ags-code-craft/scripts/size-report.js` (bundled with the skill, so it is not application code); a baseline file in `docs/audit/` is created in the test-suite phase | `node .claude/skills/ags-code-craft/scripts/size-report.js --vs <ref>` |
 
 ### E2 - Test suite (through the harness; tester-led)

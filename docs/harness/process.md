@@ -47,7 +47,7 @@ One message that starts with **"What you do next:"** (one plain sentence, with a
 - **G5** (release only) you install at the shop after backing up `erp.db`.
 
 ## Definition of Ready (before the first line of code)
-Spec approved (G1), design + demo approved (G2) and written in `decisions.md`, test plan reviewed (#1), your test script drafted, no owner question open.
+Spec approved (G1), design + demo approved (G2; standard and risky changes only - small and refactor changes need only G1) and written in `decisions.md`, test plan reviewed (#1), your test script drafted, no owner question open.
 
 ## Change control (a new requirement arrives mid-way)
 Before G1: add it to the spec. After G1: the conductor writes an impact note (criteria, slices, tests, demo affected) and you choose "add now" or "new change". What it invalidates: after G1 -> the analysis only; after design -> design, demo, test plan, review #1, G2; during build -> the affected slices and their tests; after G3 -> the demo and your test script. The stage goes back to the stage that redoes the work; `decisions.md` records why. Only one change is active at a time (`.delivery/ACTIVE`); another is parked (`parked`) until you want it.

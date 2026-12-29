@@ -1,6 +1,6 @@
 # Triage of the two independent reviews of v1.2.0 (2026-12-29)
 
-Reviews: [review-3-dev.md](review-3-dev.md) (senior developer, CONDITIONAL, F1-F19) and [review-3-pm.md](review-3-pm.md) (product manager, CONDITIONAL, P1-P12). Both were read in full. Before accepting the biggest technical claims I re-ran them: `better-sqlite3` in plain Node (loads, SQLite 3.54.1), `grep` for `printToPDF`/`print(` (none), the `db.js` backup lines (a `copyFileSync` that only warns), the `formatMoney` exports (no such function), handler counts (77 + 4), `setAppUserModelId`/`setWindowOpenHandler`/CSP (absent), `npx eslint .` (21 errors, all in harness files). All confirmed.
+Reviews: [review-3-dev.md](review-3-dev.md) (senior developer, CONDITIONAL, F1-F19) and [review-3-pm.md](review-3-pm.md) (product manager, CONDITIONAL, P1-P12). Both were read in full. Before accepting the biggest technical claims I re-ran them: `better-sqlite3` in plain Node (loads, SQLite 3.54.1), `grep` for `printToPDF`/`print(` (none), the `db.js` backup lines (a `copyFileSync` that only warns), the `formatMoney` exports (no such function), handler counts (I accepted "77 + 4" from a grep that matched a comment: wrong, see F14), `setAppUserModelId`/`setWindowOpenHandler`/CSP (absent), `npx eslint .` (21 errors, all in harness files). All confirmed.
 
 Legend: **accepted** (fixed in 1.2.0) · **partly** · **queued** (needs an app or test-suite change, in the tracker) · **owner** (a decision only the owner can make) · **rejected** (with the reason).
 
@@ -20,7 +20,7 @@ Legend: **accepted** (fixed in 1.2.0) · **partly** · **queued** (needs an app 
 | F11 Stryker claim outdated | minor | accepted | tap-runner described (coarse); verify before promising |
 | F12 arXiv claims unsupported | minor | accepted | citations reduced to what the abstract states; the rest marked practitioner reports |
 | F13 native `<dialog>` missed | major (minimal goal) | accepted | made the default in `dialogs-and-focus.md`, with a required spike against the existing window suites |
-| F14 repo facts drifted | minor | accepted | counts corrected (81 channels: 77 + 4; allow-list 80; `auth:login` outside it), `formatMoney` helper names, modal count restated (27 overlay blocks; "53" was usages), test timings dropped, PROD facts cited as rehearsal results; counts now point at `code-map.md` and the size script |
+| F14 repo facts drifted | minor | accepted | counts corrected (76 + 4 = 80 channels, equal to the allow-list, `auth:login` inside it; **the review's "77 + 4" and "auth:login outside" were themselves wrong** - a grep matched a comment line - and were corrected by the confirming review), `formatMoney` helper names, modal count restated (27 overlay blocks; "53" was usages), test timings dropped, PROD facts cited as rehearsal results; counts now point at `code-map.md` and the size script |
 | F15 harness broke `npm run lint` | minor | accepted | 21 errors fixed (`catch {`, one `eslint-disable-next-line`); hook tests 48/48, lint 0 errors |
 | F16 contradictions in code-craft | minor | accepted | rule of three vs existing twins resolved; mutation pass for money; unlock path for locked tests (tester hat + `decisions.md`); list of regex tests to convert (**E2-6**) |
 | F17 cargo rules | minor | accepted | `.immediate` note, WAL on a roaming profile, `SQLITE_DQS=0` |
@@ -52,3 +52,18 @@ Legend: **accepted** (fixed in 1.2.0) · **partly** · **queued** (needs an app 
 3. Component-test tool for React pages: Vitest + Testing Library + jsdom (new install) or Playwright (E2-4).
 4. Clean-up order: the packs suggest backend helpers first; the tracker E3-2 starts with the `ipc/` folder.
 5. `.claude/CLAUDE.md` and `docs/testing.md` still contain the "integration tests need Electron because of the native module" statement and the old `~140` unit-test count (204 today); these are your files, so I did not change them.
+
+## Confirming pass (review-4-verify.md, 2026-12-29): CONDITIONAL, 0 blocker, 2 major, 8 minor
+Every accepted row above was confirmed in the files except F14, which carried a new error. What the pass found and what was done:
+| # | Finding | Done |
+|---|---|---|
+| 1 major | `ipc-contract.md` said 77 + 4 = 81 handlers and `auth:login` outside the allow-list; false (a grep matched a comment line; real count 76 + 4 = 80 = allow-list size, `auth:login` is in it). The same error was in the changelog and in this triage, and the dev review's original claim was also wrong | corrected everywhere; the counting method (count lines that start with `ipcMain.handle(`) is written next to the number |
+| 2 major | the reviewer cannot run `size-report.js` (its Bash allow-list refuses it) | the conductor runs it in `ags-verify` and pastes the output into `verify-report.md`; the reviewer re-derives with `git diff --shortstat` and `wc -l`. No hook edit |
+| 3 | unlocking locked tests: "a line in `decisions.md`" is not what the hook does | now: move the stage back to `test-planned` (the hook asks the owner), record the reason |
+| 4 | "20 integration scripts" use the fake `ipcMain` | 13 load `ipcHandlers.js`: corrected |
+| 5 | the refactor-rows check was a substring test; the empty template passed | now requires a filled value cell; four cases proven (see `mutation-log-1.md` round 4) |
+| 6 | size script counted a rename as 0 lines before and depended on the current folder | uses `--name-status -M` and `git rev-parse --show-toplevel`; run from `src/` as a check |
+| 7 | `reviews/README.md` did not list the new files | listed |
+| 8 | stale labels (native module ABI, Stop hook "planned for 1.2", `ags-analyze` without the refactor G1 questions) | fixed |
+| 9 | "verified" for better-sqlite3 in plain Node could not be re-run by the reviewer | kept: it was run by review-3-dev and by me (Node 26, SQLite 3.54.1); a reviewer without a Node/ABI match may see a different result |
+| 10 | pre-existing wording required G2 for every lane | Definition of Ready and `process.md` now say G2 for standard and risky, G1 only for small and refactor (what the hook checks) |

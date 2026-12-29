@@ -31,7 +31,7 @@ A file over ~600 lines needs a split note in the design (why it stays, or how it
 - [ ] Shared code has no mode flags beyond the listed real differences; defaults reproduce old behaviour
 - [ ] Tests unchanged in intent for a behaviour-preserving change; coverage or pinned-behaviour list recorded
 - [ ] One kind of change per slice; no incidental renames
-- [ ] The four proxies are reported and re-derived by the reviewer (`git diff --shortstat`, `node .claude/skills/ags-code-craft/scripts/size-report.js`); a readability remark with one example
+- [ ] The four proxies are reported and re-derived by the reviewer (`git diff --shortstat` plus `wc -l`; the conductor runs the size script and pastes its output into `verify-report.md`); a readability remark with one example
 - [ ] No speculative parameters, options or layers for cases that do not exist
 
 ## References

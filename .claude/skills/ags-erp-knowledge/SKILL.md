@@ -11,6 +11,6 @@ Read in this order:
 1. `references/invariants.md` - the rules a change must not break.
 2. `references/commands.md` - exact commands (build, tests, window suites, rehearsal) and when to run which.
 3. `references/code-map.md` - where things live, which paths are protected, and the shared-code opportunities already measured.
-4. `references/gotchas.md` - known traps (flaky window suites, line endings, native module ABI, data facts).
+4. `references/gotchas.md` - known traps (flaky window suites, line endings, why DB tests run inside Electron, data facts).
 
 Standing owner decisions that apply to every change: no git tags; look changes shown and approved before they are built; the Jama | Maal side-by-side ledger layout is frozen; out of scope this cycle: Bill Scanner, Voice input, GST, Stock; whole-rupee amounts everywhere with an error (never silent rounding) for decimals; live board is `docs/TRACKER.md`.

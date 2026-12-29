@@ -30,3 +30,14 @@ The old live-folder rule denied any command that mentioned both "AppData" (for e
 | Chained match disabled | 2 | caught |
 | Direct match disabled | 3 | caught |
 | Final clean run | 48 pass, 0 fail | restored |
+
+## Round 4 (v1.2.0: checks added to `scripts/check-harness.js`)
+These are checks of the harness, not hook tests; each was proven with a throw-away fixture (deleted afterwards).
+
+| Rule | Case | Result |
+|---|---|---|
+| A refactor slice report must show size, reuse search and coverage | label missing | FAIL (as intended) |
+| same | template with its rows left empty | FAIL: the first version of the check only looked for the label and the empty template passed it (found by the confirming review); fixed to require a filled value cell |
+| same | rows filled | passes |
+| Version strings in the owner guide match `HARNESS.md` | `[AGS harness 1.1.1]` put back into `hooks.md` | FAIL, then restored |
+The first version of this check also caught real stale `1.1.1` strings in the README and how-to-use before they were fixed.

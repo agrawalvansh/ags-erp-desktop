@@ -21,7 +21,7 @@ Invoke `ags-erp-knowledge` (invariants, commands, code map). Read `request.md` (
    - **What must NOT change** (frozen layouts, money rules, linked-entry guards, shipped migrations).
    - **Impact**: data/migrations, IPC channels, screens, PDFs, tests that will need to change, effort estimate.
    - **Assumptions** (labelled), **Out of scope**, **Open questions** for the owner (each with options and your recommendation).
-   - **kind = refactor**: the "spec" is the behaviour that must NOT change: list the invariants and the existing tests that pin them (the `preserve` set), plus the structural goal (what gets shared / split). Acceptance criteria are "tests X still pass unchanged, and structural check Y holds".
+   - **kind = refactor**: the "spec" is the behaviour that must NOT change: list the invariants and the existing tests that pin them (the `preserve` set), plus the structural goal (what gets shared / split). Acceptance criteria are "tests X still pass unchanged, and structural check Y holds". Put two questions in the G1 message: **the size target** (proposed from a measurement with the size script, as files and lines, never "as small as possible") and **"may I commit locally per slice, never pushing?"**; the answers go in `decisions.md`.
    - **kind = hotfix**: reproduction steps first, the wrong value, the expected value, which stored rows are affected (counts from a COPY), and whether stored data must be repaired. A short spec now; the full one before release.
 3. Draft **`uat.md`** (the owner's own test script for G4): 5-10 plain steps with the exact thing to click or type and the expected result, written from the criteria in the owner's words, no jargon. Refine it at G2.
 4. Keep it short; link to existing docs instead of repeating them.

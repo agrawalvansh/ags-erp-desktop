@@ -16,7 +16,7 @@ The rule: **no completion claim without fresh verification evidence.** An agent'
 5. **Window suites last** (`sidebar`, `ledger-layout`, `date-input`, `dialog-focus`, `paper-dialog` and any UI suite the change touches). Before them tell the owner: "hands off keyboard and mouse for about two minutes". A window suite that fails is re-run alone once; if it then passes, record it as a **flake** in `.delivery/flakes.md` (three entries for one suite = a hardening item), not as green-by-default.
 Risky changes also: the migration rehearsal on a COPY of the real data (`docs/migrations.md`, `COMPARE_DB=... npm run report:prod-readiness` -> 0 FAIL). Before a build for the owner: `npm run test:integration:dist-smoke` and `npm run smoke:packaged` (see `ags-release`).
 
-Also record `git diff --shortstat` (lines added and removed) and compare it with the size target in the design; for a shrink, the before and after line counts per file and the coverage figure (or "not measured").
+Also run `node .claude/skills/ags-code-craft/scripts/size-report.js --vs <ref of the change start>` and paste its output (the reviewer cannot run it), and record `git diff --shortstat` (lines added and removed) and compare it with the size target in the design; for a shrink, the before and after line counts per file and the coverage figure (or "not measured").
 
 ## Record: `verify-report.md`
 Date/time, the commit or `git diff --stat` it ran against, and a table: command | exit code | counts (tests / pass / fail) | notes. Quote the real summary lines. Mark what was **not run** and why. If anything fails: stop, set `stage: building`, and route the failure (code -> `ags-build`); never edit a test to turn it green.

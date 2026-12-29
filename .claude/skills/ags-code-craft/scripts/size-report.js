@@ -7,6 +7,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+process.chdir(execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()); // paths below are repo-relative whatever the current folder is
 const BUDGET = 600; // a file over this needs a split note in the design (ags-code-craft)
 const SOURCE = /\.(jsx?|cjs|mjs|css)$/;
 const args = process.argv.slice(2);
@@ -60,9 +61,14 @@ if (vsRef) {
   console.log(`\nChange against ${vsRef} (non-blank lines, changed application files only):`);
   console.log(git('diff', '--shortstat', vsRef).trim() || '  no changes');
   let before = 0; let after = 0;
-  for (const f of git('diff', '--name-only', vsRef).split('\n').filter(Boolean).filter(isApp)) {
+  // --name-status -M pairs a renamed file with its old path, so a rename is not counted as 0 lines before
+  for (const row of git('diff', '--name-status', '-M', vsRef).split('\n').filter(Boolean)) {
+    const parts = row.split('\t');
+    const f = parts[parts.length - 1];
+    const oldPath = parts[0].startsWith('R') ? parts[1] : f;
+    if (!isApp(f) && !isApp(oldPath)) continue;
     let old = 0;
-    try { old = nonBlank(execFileSync('git', ['show', `${vsRef}:${f}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 })).length; } catch { old = 0; } // new file
+    try { old = nonBlank(execFileSync('git', ['show', `${vsRef}:${oldPath}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 })).length; } catch { old = 0; } // new file
     const now = fs.existsSync(f) ? nonBlank(fs.readFileSync(f, 'utf8')).length : 0;
     before += old; after += now;
     console.log(`  ${String(old).padStart(6)} -> ${String(now).padStart(6)}  ${f}`);

@@ -158,7 +158,8 @@ for (const id of ls('.delivery/changes').filter((n) => /^CHG-\d+$/.test(n))) {
   if (fm.kind === 'refactor' && C.STAGES.indexOf(fm.stage) >= C.STAGES.indexOf('built')) {
     for (const f of ls(dir).filter((n) => /^slice-.*-report\.md$/.test(n))) {
       const t = rd(dir, f);
-      for (const need of ['Lines before', 'Reuse search', 'Coverage']) if (!t.includes(need)) changeProblems.push(`${id}: ${f} has no "${need}" row (refactor slice reports must show size, reuse search and coverage)`);
+      // the label cell must exist AND the value cell next to it must not be empty (the template itself has empty ones)
+      for (const need of ['Lines before', 'Reuse search', 'Coverage']) if (!new RegExp(`\\|[^|\\n]*${need}[^|\\n]*\\|\\s*\\S[^|\\n]*\\|`).test(t)) changeProblems.push(`${id}: ${f} has no filled "${need}" row (refactor slice reports must show size, reuse search and coverage)`);
     }
   }
   if (fm.stage === 'closed') for (const f of FILES_CLOSED[fm.effort] || FILES_CLOSED.standard) if (!exists(dir, f)) changeProblems.push(`${id}: closed but ${f} is missing`);

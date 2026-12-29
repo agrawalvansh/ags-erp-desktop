@@ -40,6 +40,6 @@ Denied: `git tag *`, `git push --force*` (Bash and PowerShell), edits and reads 
 ## Known gaps (stated honestly)
 - Hooks see only Edit, Write, MultiEdit, Bash and PowerShell. The Read tool and MCP tools are not guarded by hooks (the permission rules above cover reading the two database locations). A program that writes a file (`sed -i`, a script) bypasses the file guard; `harness:check` and the reviewers are the backstop. Git aliases in config files, shell escape tricks and NTFS alternate names are not handled.
 - Gates are a speed bump plus your prompt, not cryptographic approval: the agent writes `decisions.md` and `status.md` itself. A real approval log (a prompt hook that records what you typed) is planned for 1.2.
-- A Stop hook ("do not finish until checks pass") is planned for 1.2: Claude Code caps consecutive blocked stops, so it is safe, but it should wait until the wiring is proven in real use.
+- A Stop hook ("do not finish until checks pass") is deferred (not in 1.2.0; tracker E1-8): Claude Code caps consecutive blocked stops, so it is safe, but it should wait until the wiring is proven in real use.
 - How an "ask" prompt behaves when auto mode is on has not been verified (in this build session several "ask" decisions did not visibly prompt).
 - Web fetches are not restricted by domain (needs your list).
