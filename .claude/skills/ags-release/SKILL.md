@@ -1,6 +1,6 @@
 ---
 name: ags-release
-description: Release stage, owner-triggered. Checks the build gate, protects the shop's data (backup first), rehearses migrations, builds and smoke-tests the installer, writes release notes, and prepares the rollback plan. Ends with the owner's own install at the shop (gate G5). No git tags are ever created. Also the final step of a hotfix.
+description: Prepares a build for the shop - checks the build gate, protects the data (backup first), rehearses migrations on a copy, builds and smoke-tests the installer, writes release notes and the rollback plan - and ends with the owner's own install (gate G5). Started by the owner only; also the last step of a hotfix. No git tags are ever created.
 argument-hint: "<version | hotfix CHG-nnn>"
 disable-model-invocation: true
 ---

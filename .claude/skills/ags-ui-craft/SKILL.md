@@ -1,6 +1,6 @@
 ---
 name: ags-ui-craft
-description: UI/UX craft rules for AGS ERP (a dense, offline desktop app used at a shop counter): how to turn generic "AI-looking" screens into a clean, custom, professional UI, how to build the small demo for owner approval, and the checklist the reviewer uses for look changes. Use whenever a change has a screen, a demo, a print/PDF look, or a look proposal.
+description: UI/UX rules for AGS ERP, a dense offline desktop app used at a shop counter - remove generic "AI-looking" styling, build the small demo for owner approval, review look changes with a pass/fail checklist, and apply deeper rules for tables, forms, dialogs, React state and Indian/Marathi formats. Use whenever a change has a screen, a demo, a print/PDF look, or a look proposal.
 argument-hint: "<change folder> [mode: demo | review]"
 ---
 
@@ -35,3 +35,12 @@ Skipped on purpose (marketing / mobile only): Awwwards-style scoring, hero kicke
 
 ## Mode review (reviewer): look review
 Per changed screen: the approved demo vs the real result (screenshots), the checklist above (each box pass/fail with evidence), the frozen layout untouched, tokens used (no raw hex outside the tokens file), states present, a11y lint clean, no look change mixed into a refactor commit. The reviewer reports pass/fail items; **the owner's verdict at G3/G4 decides**, not a numeric score.
+
+## Deeper rules (read the file when the screen has that part)
+- `references/tables-and-grids.md` - list pages, columns, row actions, keyboard in grids, the headless-table decision.
+- `references/forms-and-keyboard.md` - fields, money and quantity inputs, errors, Enter/Esc behaviour.
+- `references/dialogs-and-focus.md` - modal rules, destructive confirmations, the shared modal primitive.
+- `references/react-state.md` - derive instead of sync, minimal state, effects only for outside systems.
+- `references/indian-formats-marathi.md` - rupee grouping, dates, Marathi text.
+
+**Minimal-UI rule:** a screen is built from the shared components in `src/components/` and the shared list/form pieces; a new `Customer*`/`Supplier*` twin, a fifth add-item form or another hand-rolled modal fails the checklist (`ags-code-craft`). Printing, PDF and notification details: `ags-integration-craft`.

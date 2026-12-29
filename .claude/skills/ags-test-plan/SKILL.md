@@ -1,6 +1,6 @@
 ---
 name: ags-test-plan
-description: Test stage (tester hat). Mode plan - decides for every acceptance criterion whether to REUSE, EDIT, EXTEND, CREATE or RETIRE a test, pins the behaviour that must be PRESERVED with green characterization tests (then locks them), and writes red tests for new behaviour. Mode qa - checks every criterion with evidence and proves the safety rules fail when broken. Keeps the test suite one stable, feature-organised project suite.
+description: Plans and checks the tests for a change (tester hat). Mode plan - decide REUSE, EDIT, EXTEND, CREATE or RETIRE for each criterion, pin PRESERVE behaviour with locked characterization tests, write red tests for new behaviour. Mode qa - check every criterion with evidence and break each safety rule once. Keeps the suite one stable, feature-organised project suite.
 argument-hint: "<change folder> [mode: plan | qa]"
 ---
 
@@ -9,7 +9,7 @@ argument-hint: "<change folder> [mode: plan | qa]"
 Say in one line that you are acting as the tester. The suite is a **normal, stable project suite** organised by feature: `tests/unit` (pure rules, plain Node), `tests/integration` (handlers on a temporary DB, inside Electron), window / UI suites (real windows), later `tests/e2e`. **No per-change or ticket-named test files from now on** (existing `chgNNN-*` files are renamed in the test-suite phase, never extended with new tickets).
 
 ## Start
-Invoke `ags-erp-knowledge`. Read `spec.md`, `design.md`, the existing tests for the area (`tests/`, `docs/testing.md`) and, if it exists, `docs/audit/test-matrix.md`. If the matrix does not exist yet (it is built in the test-suite phase), create it with rows for the area this change touches and say so in `test-plan.md`.
+Invoke `ags-erp-knowledge` and `ags-test-craft` (what a good test is here: behaviour not structure, lowest level, no overlap, characterization before a shrink). Read `spec.md`, `design.md`, the existing tests for the area (`tests/`, `docs/testing.md`) and, if it exists, `docs/audit/test-matrix.md`. If the matrix does not exist yet (it is built in the test-suite phase), create it with rows for the area this change touches and say so in `test-plan.md`.
 
 ## Mode plan (after design, before any code; stage `designed` -> `test-planned`)
 For **every acceptance criterion and every invariant the change touches**, look it up in the matrix and in the test code, then record ONE decision in `test-plan.md`:
@@ -34,7 +34,7 @@ Also: cover the negative and edge cases from the spec (paise, empty, zero, dupli
 A window suite that fails once and passes when re-run alone is recorded in `.delivery/flakes.md` (date, suite, symptom, change). Three entries for the same suite = a hardening item in the tracker (retry on focus loss; skip the screenshot when capture is unavailable; or move it headless). Never leave a flake unrecorded.
 
 ## Rules
-- **Never weaken, delete or edit a locked test to make code pass.** A failing preserve test means stop and report: the code is wrong, or the test is wrong and the owner must say so (`decisions.md`).
-- Tests are written before the code they judge; the developer hat does not write your preserve or red tests.
-- Window suites need the screen: say "hands off the keyboard/mouse" first and run them last.
+- **Never weaken, delete or edit a locked test to make code pass.** Why: the locked tests are the proof that behaviour did not change; editing one removes the proof. A failing preserve test means stop and report: the code is wrong, or the test is wrong and the owner must say so (`decisions.md`).
+- Tests are written before the code they judge (so the tester judges the requirement, not the implementation); the developer hat does not write your preserve or red tests.
+- Window suites need the screen (they drive real windows and fail when the focus is stolen): say "hands off the keyboard/mouse" first and run them last.
 - Finish with a five-line summary: decisions (reuse/edit/extend/create/retire counts), preserve tests locked, red tests, coverage gaps, risks.

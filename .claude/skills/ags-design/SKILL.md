@@ -1,6 +1,6 @@
 ---
 name: ags-design
-description: Design stage (architect hat). Turns the approved spec into a design - approach, slices, data/migration and backend changes, UI spec with a small demo, risks, and decisions - small enough to build and review. Use after the owner approves the analysis (gate G1), and again when review or feedback changes the design.
+description: Writes the design for an approved spec - approach, slices, backend and migration changes, UI spec with a small demo, risks and decisions - using the craft packs so the result is minimal and reuses what exists (architect hat). Use after the owner approves the analysis (gate G1), and again when review or feedback changes the design.
 argument-hint: "<change folder>"
 ---
 
@@ -10,6 +10,9 @@ You own the **how**. Say in one line that you are acting as the architect.
 
 ## Start
 Invoke `ags-erp-knowledge`. Read `spec.md` (approved), the code the spec names, `docs/design.md`, `docs/migrations.md` when data changes, and earlier ADRs in `docs/`. Never design from memory of the code: open it. Note which of these exist today: `npm run verify` and `docs/audit/test-matrix.md` (created in the test-suite phase), `.claude/design/DESIGN.md` and `src/styles/tokens.css` (created by the first UI slice). Design with what exists; if a design needs one that does not, **creating it is a slice of this change**, not a prerequisite.
+
+## Craft packs (load the ones the change touches)
+Always `ags-code-craft` (minimal, reuse-first). Add `ags-backend-craft` for handlers, schema, ledger or money, `ags-ui-craft` for any screen, `ags-integration-craft` for print, PDF, network or notifications, `ags-test-craft` when the test plan is yours to shape. A design that merges, splits or de-duplicates code states the measured baseline (lines per file, identical versus different lines) and the target in the spec's terms.
 
 ## Output: `design.md` from `.delivery/templates/design.md`
 1. **Approach** in plain words, and the rejected alternatives (one line each, with why).

@@ -1,5 +1,14 @@
 # Harness changelog
 
+## 1.2.0 - 2026-12-29 (skill-writing guide, craft packs, skill audit)
+Added, from the owner's goal "minimal, senior-level code, a clean UI and a stable test suite, written the same way for old and new work":
+- **[Skill-writing guide](skill-writing-guide.md)** (best of Anthropic's skill best practices, the Claude Code skills docs and the `skill-creator` and `plugin-dev` plugins, with the places they disagree resolved) and the owner-started skill `ags-write-skill` that follows it.
+- **Five craft packs**, each a short `SKILL.md` (rules that must survive, a pass/fail checklist, reasons) plus on-demand references with their sources: `ags-code-craft` (minimal, reuse-first code and the behaviour-preserving shrink protocol, with a coverage gate), `ags-backend-craft`, `ags-integration-craft`, `ags-test-craft`, and an extended `ags-ui-craft`. Why this layout: a preloaded skill carries only its `SKILL.md`, so the checklists live there and the detail in references.
+- The stage skills now load the right pack (`ags-design`, `ags-build`, `ags-test-plan`, `ags-review`, `ags-verify` report line counts); the reviewer agent preloads `ags-code-craft`.
+- **Skill audit** ([reviews/skill-audit-1.md](reviews/skill-audit-1.md)): descriptions rewritten key-use-case first, the reason added to the hard rules (`ags-build`, `ags-test-plan`, `ags-close`), the conductor's critical rules moved to the top, the compaction wording in `ags-build` corrected.
+- `check-harness` now treats `ags-write-skill` as owner-only. Research sources and confidence: [research.md](research.md).
+- **Not done in this version (on purpose):** `scripts/code-size-report.js` (the size and duplicate-file report). `scripts/` is protected application territory, so it is built as a normal `chore` change through the harness, not slipped in as harness maintenance. Until then the numbers come from `git diff --shortstat` and the measurements recorded in `ags-code-craft`.
+
 ## 1.1.1 - 2026-12-28 (fixes from the confirming review, see [reviews/review-2-verify.md](reviews/review-2-verify.md))
 The confirming review (the first real run of the `ags-reviewer` agent) confirmed the 1.1.0 fixes and found defects in them:
 - **Approvals could not fail**: the decisions template's own example line satisfied every approval pattern. Approvals are now dated table rows only, the example no longer matches, and a test copies the real template and expects a refusal.

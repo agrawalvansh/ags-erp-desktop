@@ -1,8 +1,8 @@
 # AGS harness
 
-**Version:** 1.1.1
+**Version:** 1.2.0
 
-**Status:** v1.1.1 on branch `feat/harness-v1`: built, independently reviewed (developer + product manager + a confirming review by the real reviewer agent), fixed. Waiting for the owner's review; not yet published to `main`.
+**Status:** v1.2.0 on branch `feat/harness-v1`: v1.1.1 plus the skill-writing guide, five craft packs and the skill audit; independent reviews of 1.2.0 in progress. Waiting for the owner's review; not yet published to `main`.
 
 A skills-first agentic delivery process for the AGS ERP desktop app: one main agent wears each role's hat through a stage skill, hands off through files, stops at the owner's gates, and calls ONE separate agent (the independent reviewer) twice per change. Hooks enforce the hard rules.
 

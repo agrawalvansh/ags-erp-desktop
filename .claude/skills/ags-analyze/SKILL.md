@@ -1,6 +1,6 @@
 ---
 name: ags-analyze
-description: Analysis stage (analyst hat). Turns the owner's request and inputs into a delta spec with numbered Given/When/Then acceptance criteria, measured facts about the current behaviour, open questions with options, a plain-language owner test script, and the impact on existing behaviour, data and tests. Use at the start of a change, and again when design or QA finds the spec wrong.
+description: Writes the analysis of a change - measured facts about today's behaviour, a delta spec with numbered Given/When/Then acceptance criteria, open questions with options, a plain-language owner test script, and the impact on behaviour, data and tests (analyst hat). Use at the start of a change, and again when design or QA finds the spec wrong.
 argument-hint: "<change folder> [mode: new | answer]"
 ---
 

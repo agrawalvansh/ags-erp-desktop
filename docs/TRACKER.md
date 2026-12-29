@@ -35,6 +35,10 @@ Baseline recorded (`docs/audit/baseline-results.md`), docs say v7 frozen / next 
 | E1-6 | **Your review**: README, then every agent, skill and hook; tell me the gaps | Awaiting your approval | |
 | E1-7 | Publish: merge `feat/harness-v1` into `main`, push (no tag) | Backlog | only on your word |
 | E1-8 | Deferred to 1.2: Stop hook, approval log, living-spec archive (OpenSpec style), docs de-duplication, web-fetch rules | Parked | see triage |
+| E1-9 | Skill-writing guide + `ags-write-skill` + audit of the 12 harness skills (v1.2.0) | Done, awaiting reviews | `docs/harness/skill-writing-guide.md`, `docs/harness/reviews/skill-audit-1.md` |
+| E1-10 | Craft packs: `ags-code-craft`, `ags-backend-craft`, `ags-integration-craft`, `ags-test-craft`, extended `ags-ui-craft` (minimal code is a measured rule, with a coverage gate) | Done, awaiting reviews | `.claude/skills/ags-*-craft/` |
+| E1-11 | Independent reviews of v1.2.0: senior developer + product manager, triage, confirming pass | In progress | `docs/harness/reviews/review-3-*.md` |
+| E1-12 | `scripts/code-size-report.js` (lines per file, near-duplicate pairs, delta vs baseline), as a `chore` change through the harness | Backlog | needs a change folder because `scripts/` is protected |
 
 ### E2 - Test suite (through the harness; tester-led)
 | ID | Item | Status |

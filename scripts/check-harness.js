@@ -36,8 +36,8 @@ const EVENTS = ['SessionStart', 'SessionEnd', 'PreToolUse', 'PostToolUse', 'Post
   'PermissionRequest', 'PermissionDenied', 'Notification'];
 // names that look like skills but are not (the app itself is called ags-erp)
 const NOT_SKILLS = new Set(['ags-erp', 'ags-erp-desktop']);
-// the two skills that only the owner may start
-const OWNER_ONLY = ['ags-improve', 'ags-release'];
+// the skills that only the owner may start
+const OWNER_ONLY = ['ags-improve', 'ags-release', 'ags-write-skill'];
 
 // ---- docs exist
 for (const d of DOCS) (exists('docs', 'harness', d + '.md') ? pass : fail)(`docs/harness/${d}.md ${exists('docs', 'harness', d + '.md') ? 'present' : 'MISSING'}`);

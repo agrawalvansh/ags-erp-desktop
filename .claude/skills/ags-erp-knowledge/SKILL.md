@@ -1,6 +1,6 @@
 ---
 name: ags-erp-knowledge
-description: Reference pack about the AGS ERP app for every harness stage - the invariants that must never break (money, ledger identity, invoice status, linked entries, migrations, IPC), the exact commands to build and test, the code map and protected paths, and known gotchas. Read it at the start of every stage and before reviewing.
+description: Reference pack about the AGS ERP app - the invariants that must never break (money, ledger identity, invoice status, linked entries, migrations, IPC), the exact build and test commands, the code map and protected paths, and known gotchas. Read at the start of every harness stage and before reviewing.
 ---
 
 # AGS ERP knowledge (read first, every stage)

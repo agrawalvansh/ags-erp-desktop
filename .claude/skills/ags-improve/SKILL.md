@@ -1,6 +1,6 @@
 ---
 name: ags-improve
-description: Maintainer skill for the harness itself, invoked by the owner only. Reads the feedback and lessons collected while working and the independent reviews, and turns them into small, evidence-backed patches to the harness skills, agent, hooks, templates and docs; bumps the version and writes the changelog.
+description: Turns collected feedback, lessons and review findings into small, evidence-backed patches to the harness skills, agent, hooks, templates and docs, then bumps the version and writes the changelog. Started by the owner only.
 argument-hint: "<feedback id(s) | review file | owner's note>"
 disable-model-invocation: true
 ---

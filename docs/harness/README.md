@@ -56,7 +56,8 @@ Why only one separate agent, and what that costs: [roles-and-agents.md](roles-an
 |---|---|
 | [process.md](process.md) | every stage and gate, lanes (trivial/small/standard/risky, hotfix, refactor), change control, defect routing |
 | [roles-and-agents.md](roles-and-agents.md) | the roles, the reviewer agent, the cost reasoning |
-| [skills.md](skills.md) | one section per skill |
+| [skills.md](skills.md) | one section per skill (including the five craft packs) |
+| [skill-writing-guide.md](skill-writing-guide.md) | how to write or change a skill: rules, checklist, template, sources |
 | [hooks.md](hooks.md) | one section per hook and the permission rules: what they block, why, how they are tested |
 | [rules.md](rules.md) | the rules every stage obeys |
 | [files-and-folders.md](files-and-folders.md) | what lives where |
