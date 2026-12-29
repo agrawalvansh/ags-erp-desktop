@@ -7,7 +7,7 @@
 
 ## Part A — Automated tests and tools (run all of them before every release)
 
-Everything below runs from the project folder. The **unit tests** run in plain Node; the **integration tests** run **inside Electron** (`better-sqlite3` is built for Electron's ABI) against the real `db.js` + `ipcHandlers.js` on a temporary data folder — your real `%APPDATA%\ags-erp` is never touched. Tests marked *window* open a window for a few seconds.
+Everything below runs from the project folder. The **unit tests** run in plain Node; the **integration tests** run **inside Electron** (today because `db.js` asks Electron for the data folder when it loads; `better-sqlite3` itself also loads in plain Node, so this can change: tracker item E2-3) against the real `db.js` + `ipcHandlers.js` on a temporary data folder — your real `%APPDATA%\ags-erp` is never touched. Tests marked *window* open a window for a few seconds.
 
 | Command | What it proves |
 |---|---|
